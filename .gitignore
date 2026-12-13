@@ -1,0 +1,106 @@
+# ============================================================
+# Atomic Splash Studio - Git Ignore
+# ============================================================
+
+# --- macOS ---
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100/
+.Trashes/
+.fseventsd/
+
+# --- Python: environments ---
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# --- Python: caches and bytecode ---
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pyre/
+.pytype/
+.tox/
+.nox/
+
+# --- Python: build artifacts ---
+build/
+dist/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+
+# --- Coverage and test artifacts ---
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+junit.xml
+test-results/
+playwright-report/
+
+# --- Application data ---
+# Keep the directory, never publish its contents.
+/data/*
+!/data/.gitkeep
+
+# --- SQLite databases and journals ---
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.db-journal
+
+# --- Local credentials and secrets ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+secrets.json
+credentials.json
+
+# --- Logs and runtime files ---
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+*.pid
+*.sock
+
+# --- Generated inference results ---
+resultats_splash/
+results/
+outputs/
+generated/
+benchmarks/
+chat_exports/
+backups/
+*.jsonl
+
+# --- Local AI models and weights ---
+*.gguf
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.onnx
+
+# --- Local editor files ---
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

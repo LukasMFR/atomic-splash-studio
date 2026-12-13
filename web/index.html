@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="fr" data-theme="system">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0c1219" />
+  <meta name="description" content="Atelier local de conversations, raisonnement et benchmarks pour Atomic Chat et Splash." />
+  <title>Atomic Splash Studio — local inference workspace</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/app.css?v=1.0.1" />
+  <link rel="stylesheet" href="/assets/prism/prism-tomorrow.min.css" />
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem('splash-studio-theme-choice-v2')||'system'}catch{document.documentElement.dataset.theme='system'}</script>
+  <script src="/assets/prism/prism-core.min.js" defer></script>
+  <script src="/assets/prism/prism-clike.min.js" defer></script>
+  <script src="/assets/prism/prism-markup.min.js" defer></script>
+  <script src="/assets/prism/prism-css.min.js" defer></script>
+  <script src="/assets/prism/prism-javascript.min.js" defer></script>
+  <script src="/assets/prism/prism-typescript.min.js" defer></script>
+  <script src="/assets/prism/prism-python.min.js" defer></script>
+  <script src="/assets/prism/prism-bash.min.js" defer></script>
+  <script src="/assets/prism/prism-json.min.js" defer></script>
+  <script src="/assets/prism/prism-sql.min.js" defer></script>
+  <script type="module" src="/app.js?v=1.0.1"></script>
+</head>
+<body>
+  <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="ic-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="ic-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.2 16.2 4.1 4.1"/></symbol>
+    <symbol id="ic-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="ic-arrow" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></symbol>
+    <symbol id="ic-square" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    <symbol id="ic-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M9 4v6M15 14v6"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></symbol>
+    <symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></symbol>
+    <symbol id="ic-moon" viewBox="0 0 24 24"><path d="M20.2 15.6A8.8 8.8 0 0 1 8.4 3.8 8.8 8.8 0 1 0 20.2 15.6Z"/></symbol>
+    <symbol id="ic-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
+    <symbol id="ic-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="ic-pin" viewBox="0 0 24 24"><path d="m16 3 5 5-4 1-3 3v5l-3 3-4-7-4-4 3-3h5l3-3zM4 20l5-5"/></symbol>
+    <symbol id="ic-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 13h4"/></symbol>
+    <symbol id="ic-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v7m4-7v7M6 7l1 14h10l1-14M9 7V4h6v3"/></symbol>
+    <symbol id="ic-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></symbol>
+    <symbol id="ic-brain" viewBox="0 0 24 24"><path d="M12 6a4 4 0 0 0-7.5 2 4 4 0 0 0-1 6 4 4 0 0 0 5 5A4 4 0 0 0 12 21V6Zm0 0a4 4 0 0 1 7.5 2 4 4 0 0 1 1 6 4 4 0 0 1-5 5A4 4 0 0 1 12 21V6Z"/><path d="M7 10c2 0 3 2 3 4m7-4c-2 0-3 2-3 4"/></symbol>
+    <symbol id="ic-spark" viewBox="0 0 24 24"><path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2Z"/></symbol>
+    <symbol id="ic-bolt" viewBox="0 0 24 24"><path d="m13 2-9 12h7l-1 8 10-12h-7l0-8z"/></symbol>
+    <symbol id="ic-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="ic-file" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5V2zm9 0v5h5"/></symbol>
+    <symbol id="ic-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16"/></symbol>
+    <symbol id="ic-x" viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></symbol>
+    <symbol id="ic-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></symbol>
+    <symbol id="ic-upload" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 18v3h16v-3"/></symbol>
+    <symbol id="ic-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="ic-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.3 9a3 3 0 1 1 5 2.2L12 13v1m0 3v.2"/></symbol>
+  </svg>
+  <a class="skip-link" href="#transcript">Aller à la conversation</a>
+  <div class="shell" id="shell">
+    <button id="backdrop" type="button" class="backdrop" aria-label="Fermer les panneaux"></button>
+    <aside class="sidebar" id="sidebar" aria-label="Conversations">
+      <div class="brand-row">
+        <div class="mark" aria-hidden="true"><span class="mark-core"></span><span class="mark-orbit"></span></div>
+        <div class="brand-type"><strong>Splash Studio</strong><small>Local inference workspace</small></div>
+        <button id="closeSidebar" class="icon-btn sidebar-close" aria-label="Fermer la navigation"><svg><use href="#ic-x"/></svg></button>
+      </div>
+      <div class="sidebar-actions"><button id="newChat" class="button primary full"><svg><use href="#ic-plus"/></svg> Nouvelle conversation <span class="shortcut">⌘ N</span></button></div>
+      <div class="search-wrap"><svg aria-hidden="true"><use href="#ic-search"/></svg><input id="searchChats" name="chat_search" aria-label="Rechercher dans les conversations" autocomplete="off" placeholder="Rechercher…"/><kbd>⌘ K</kbd></div>
+      <div class="side-sections" role="group" aria-label="Filtrer les conversations"><button id="viewRecent" class="side-filter active"><span>Conversations</span><span id="chatCount" class="counter">0</span></button><button id="viewArchived" class="side-filter"><span>Archives</span></button></div>
+      <nav class="chat-list" id="chatList" aria-label="Historique des conversations"><div class="list-empty">Aucune conversation pour le moment.</div></nav>
+      <div class="sidebar-bottom">
+        <div class="engine-mini"><span id="sidebarDot" class="status-dot"></span><div class="engine-mini-text"><strong id="sidebarEngine">API locale</strong><small id="sidebarEngineStatus">Connexion en cours…</small></div><button id="checkConnection" class="icon-btn tiny" aria-label="Vérifier la connexion" title="Vérifier la connexion"><svg><use href="#ic-refresh"/></svg></button></div>
+        <div class="side-footer"><span>100 % local · 1.0</span><button id="themeSidebar" class="icon-btn tiny" aria-label="Changer de thème" title="Changer de thème"><svg><use href="#ic-moon"/></svg></button></div>
+      </div>
+    </aside>
+
+    <section class="workspace" aria-label="Espace de conversation">
+      <header class="topbar">
+        <div class="topbar-start">
+          <button id="openSidebar" class="icon-btn mobile-only" aria-label="Ouvrir les conversations"><svg><use href="#ic-menu"/></svg></button>
+          <div class="thread-heading"><span class="small-meta">Conversation</span><button id="renameChat" class="thread-title" title="Renommer la conversation">Nouvelle conversation <svg><use href="#ic-chevron"/></svg></button></div>
+        </div>
+        <div class="topbar-actions">
+          <div class="model-picker-wrap"><label class="sr-only" for="topModel">Modèle</label><select id="topModel" aria-label="Modèle actif" title="Modèle actif"><option value="">Sélectionner un modèle</option></select></div>
+          <span id="streamStatus" class="top-status" aria-live="polite"><span class="status-dot"></span><span>Prêt</span></span>
+          <button id="exportChat" class="icon-btn desktop-action" title="Exporter la conversation" aria-label="Exporter la conversation"><svg><use href="#ic-download"/></svg></button>
+          <button id="openInspector" class="icon-btn" title="Paramètres et statistiques" aria-label="Paramètres et statistiques"><svg><use href="#ic-settings"/></svg></button>
+        </div>
+      </header>
+      <main class="transcript" id="transcript" aria-label="Messages"><div class="transcript-inner" id="messages">
+        <div class="welcome" id="welcome"><div class="welcome-sigil" aria-hidden="true"><span></span><i></i></div><h1>Ton espace d’expérimentation.</h1><p>Un atelier pour interroger Qwen4, explorer son raisonnement et garder des traces précises de chaque génération.</p><div class="welcome-prompts"><button data-template="python">Développer un programme Python <svg><use href="#ic-chevron"/></svg></button><button data-template="security">Tester un défi de cybersécurité <svg><use href="#ic-chevron"/></svg></button><button data-template="benchmark">Mesurer une réponse longue <svg><use href="#ic-chevron"/></svg></button></div></div>
+      </div></main>
+      <div class="composer-area"><div class="composer-box"><form id="composeForm"><label class="sr-only" for="prompt">Écrire un message au modèle</label><textarea id="prompt" name="prompt" rows="2" placeholder="Écris un message ou colle un prompt complexe…" spellcheck="true" autocapitalize="sentences"></textarea><div class="composer-bottom"><div class="composer-tools"><button id="attachFile" class="icon-btn" type="button" title="Insérer un fichier texte dans le prompt" aria-label="Insérer un fichier texte dans le prompt"><svg><use href="#ic-file"/></svg></button><input id="fileInput" class="sr-only" type="file" aria-label="Choisir un fichier texte" accept=".txt,.md,.py,.json,.js,.ts,.log,.csv,.yml,.yaml"/><span id="composerInfo" class="composer-hint">Entrée pour envoyer · Maj + Entrée pour une ligne</span></div><div class="compose-actions"><span id="characterCount" class="character-count">0</span><button id="stopButton" type="button" class="button stop hidden"><svg><use href="#ic-square"/></svg> Arrêter</button><button id="sendButton" type="submit" class="button send" aria-label="Envoyer le message" title="Envoyer le message"><svg><use href="#ic-arrow"/></svg></button></div></div></form></div><div class="composer-footnote">Le modèle s'exécute localement. Les réponses peuvent contenir des erreurs.</div></div>
+    </section>
+
+    <aside id="inspector" class="inspector" aria-label="Paramètres et statistiques">
+      <div class="inspector-head"><div><strong>Inspecteur</strong><small>Exécution locale</small></div><button id="closeInspector" class="icon-btn inspector-close" aria-label="Fermer l'inspecteur"><svg><use href="#ic-x"/></svg></button></div>
+      <div class="inspector-tabs" role="tablist" aria-label="Panneaux"><button class="inspector-tab active" role="tab" aria-controls="panelRun" aria-selected="true" data-panel="run">Exécution</button><button class="inspector-tab" role="tab" aria-controls="panelParams" aria-selected="false" data-panel="params">Réglages</button><button class="inspector-tab" role="tab" aria-controls="panelSystem" aria-selected="false" data-panel="system">Système</button></div>
+      <div class="inspector-scroll">
+        <section id="panelRun" class="inspector-panel" role="tabpanel">
+          <div class="section-top"><h2>Dernière génération</h2><span id="lastRunState" class="mini-label">Aucune</span></div>
+          <div class="speed-card"><div><span class="speed-number" id="metricSpeed">—</span><span class="speed-unit">tok/s</span></div><span class="speed-label">Vitesse de sortie mesurée</span><div class="speed-track"><span id="speedBar"></span></div></div>
+          <div class="metrics-grid"><div><span>Tokens générés</span><strong id="metricTokens">—</strong></div><div><span>Réflexion (API)</span><strong id="metricThinking">—</strong></div><div><span>Premier token</span><strong id="metricTtft">—</strong></div><div><span>Durée totale</span><strong id="metricDuration">—</strong></div></div>
+          <div class="section-top compact"><h2>État</h2></div><dl class="run-facts"><div><dt>Modèle</dt><dd id="metricModel">—</dd></div><div><dt>Motif d'arrêt</dt><dd id="metricFinish">—</dd></div><div><dt>Réponse</dt><dd id="metricAnswer">—</dd></div></dl>
+          <p class="inspector-note">Les estimations sont indiquées comme telles. L'API peut ignorer les paramètres spécifiques à Splash lorsqu'elle passe par le proxy Atomic Chat.</p>
+          <div class="section-top compact"><h2>Actions</h2></div><div class="stack"><button id="exportJson" class="button outline full"><svg><use href="#ic-download"/></svg> Exporter en JSON</button><button id="archiveChat" class="button outline full"><svg><use href="#ic-archive"/></svg> Archiver</button><button id="pinChat" class="button outline full"><svg><use href="#ic-pin"/></svg> Épingler</button><button id="deleteChat" class="button danger-subtle full"><svg><use href="#ic-trash"/></svg> Supprimer la conversation</button></div>
+        </section>
+        <section id="panelParams" class="inspector-panel hidden" role="tabpanel">
+          <form id="settingsForm"><div class="section-top"><h2>Génération</h2><button id="resetParams" type="button" class="text-btn">Réinitialiser</button></div>
+          <label class="field"><span>Effort de réflexion</span><select name="effort"><option value="none">Désactivé</option><option value="low">Faible</option><option value="medium">Moyen</option><option value="high">Élevé</option><option value="xhigh">Très élevé</option><option value="max">Maximum</option></select></label>
+          <div class="field-row"><label class="field"><span>Budget réflexion</span><input name="thinking_budget" type="number" min="0" max="65536" step="256" inputmode="numeric" /></label><label class="field"><span>Sortie max.</span><input name="max_tokens" type="number" min="128" max="65536" step="128" inputmode="numeric" /></label></div>
+          <label class="field"><div class="field-head"><span>Température</span><output id="tempOutput">0,30</output></div><input name="temperature" type="range" min="0" max="2" step="0.05" /></label>
+          <div class="section-top compact"><h2>Échantillonnage</h2></div>
+          <div class="field-row"><label class="field"><span>Top P</span><input name="top_p" type="number" min="0" max="1" step="0.05" inputmode="decimal" /></label><label class="field"><span>Top K</span><input name="top_k" type="number" min="0" max="200" step="1" inputmode="numeric" /></label></div>
+          <div class="field-row"><label class="field"><span>Min P</span><input name="min_p" type="number" min="0" max="1" step="0.01" inputmode="decimal" /></label><label class="field"><span>Repeat penalty</span><input name="repeat_penalty" type="number" min="0" max="2" step="0.05" inputmode="decimal" /></label></div>
+          <div class="field-row"><label class="field"><span>Frequency penalty</span><input name="frequency_penalty" type="number" min="-2" max="2" step="0.1" inputmode="decimal" /></label><label class="field"><span>Presence penalty</span><input name="presence_penalty" type="number" min="-2" max="2" step="0.1" inputmode="decimal" /></label></div>
+          <button type="submit" class="button primary full">Enregistrer les réglages</button>
+          <p class="inspector-note">Ces valeurs s'appliquent aux prochaines requêtes. Le budget de raisonnement et la limite totale de sortie ne sont pas interchangeables.</p>
+          </form>
+          <div class="section-top compact"><h2>Profils</h2></div><div class="field-row"><label class="field"><span>Profil enregistré</span><select id="presetSelect"><option value="">Réglages actuels</option></select></label><button id="loadPreset" type="button" class="button outline compact-btn">Charger</button></div>
+          <div class="field-row"><label class="field"><span>Nouveau profil</span><input id="presetName" type="text" placeholder="Par ex. Python rigoureux…" autocomplete="off" maxlength="64" /></label><button id="savePreset" type="button" class="button outline compact-btn">Créer</button></div>
+          <button id="deletePreset" type="button" class="text-btn small-button">Supprimer le profil sélectionné</button>
+        </section>
+        <section id="panelSystem" class="inspector-panel hidden" role="tabpanel"><div class="section-top"><h2>Connexion au moteur</h2><span id="connBadge" class="mini-label">—</span></div>
+          <form id="connectionForm"><label class="field"><span>URL de l'API locale</span><input name="api_url" type="url" inputmode="url" spellcheck="false" autocomplete="off" value="http://127.0.0.1:1337/v1" /></label><label class="field"><span>Clé API Atomic Chat</span><input id="apiKey" name="api_key" type="password" spellcheck="false" autocomplete="off" placeholder="sk-atomic-…" /><small id="keyStatus">Jamais enregistrée dans le navigateur</small></label><button type="submit" class="button primary full">Enregistrer la connexion</button></form>
+          <div class="stack action-block"><button id="recheckModels" class="button outline full"><svg><use href="#ic-refresh"/></svg> Vérifier l'API et les modèles</button><button id="importCLI" class="button outline full"><svg><use href="#ic-upload"/></svg> Importer les anciens tests CLI</button><button id="backupData" class="button outline full"><svg><use href="#ic-download"/></svg> Sauvegarder la base SQLite</button></div>
+          <div class="section-top compact"><h2>Affichage</h2></div><label class="field"><span>Apparence</span><select id="themeSelect"><option value="system">Système (automatique)</option><option value="dark">Sombre</option><option value="light">Clair</option></select></label>
+          <div class="section-top compact"><h2>Données</h2></div><p class="inspector-note">Conversations et réglages : <span id="dataPath" class="mono-wrap">…</span>. La clé est conservée dans le Trousseau macOS lorsque disponible.</p><p class="inspector-note">Pour une utilisation sur iPhone, passe par un accès sécurisé au Mac. Le site écoute uniquement sur 127.0.0.1 par défaut.</p>
+          <div class="section-top compact"><h2>Raccourcis</h2></div><div class="shortcut-list"><span>Nouvelle conversation</span><kbd>⌘ N</kbd><span>Rechercher</span><kbd>⌘ K</kbd><span>Envoyer</span><kbd>Entrée</kbd><span>Saut de ligne</span><kbd>Maj ↵</kbd></div>
+        </section>
+      </div>
+    </aside>
+  </div>
+  <div id="toastRegion" class="toast-region" role="status" aria-live="polite"></div>
+  <dialog id="dialog"><form method="dialog"><h2 id="dialogTitle">Confirmation</h2><p id="dialogMessage"></p><div class="dialog-actions"><button value="cancel" class="button outline">Annuler</button><button id="dialogConfirm" value="confirm" class="button danger">Confirmer</button></div></form></dialog>
+</body>
+</html>

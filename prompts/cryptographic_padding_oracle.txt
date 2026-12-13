@@ -1,0 +1,17 @@
+You are a senior Python engineer and cryptography researcher. Work exclusively in a self-contained, local educational lab. Do not interact with real systems or external targets.
+
+CHALLENGE: BUILD, BREAK, AND FIX A TOY CBC PADDING ORACLE.
+
+Produce ONE executable Python 3.12 script using only the standard library. Start with the code block and keep analysis brief. Your script must:
+
+1. Build an educational 128-bit block cipher with 8 Feistel rounds, keyed BLAKE2s round functions and 64-bit halves. Encryption and decryption must be inverses.
+2. Implement CBC encryption and decryption with random 16-byte IVs and strict PKCS#7 padding.
+3. Create a boolean padding oracle which discloses only valid/invalid padding and not the key or plaintext.
+4. Implement a full adaptive chosen-ciphertext attack to recover arbitrary binary plaintext from IV-prefixed ciphertext, including multi-block inputs.
+5. Correctly distinguish candidate single-byte padding from accidental longer valid padding with an extra oracle probe. Count the oracle queries.
+6. Show a demonstration that recovers a random message of at least three blocks; the attacker code must access only ciphertext and the oracle.
+7. Design a secure encrypt-then-MAC variant using a separate HMAC-SHA256 key, verify the MAC before decrypting using compare_digest, and use one generic error.
+8. Add automated unittest tests for 0,1,15,16,17,31,32,33,64,100 byte plaintexts, zero bytes, bad padding, tampered MAC, and multi-block recovery.
+9. Include a short explanation of the attack, its expected number of queries, and why authentication prevents it.
+
+Accuracy matters more than verbosity. If you have not executed the code, do not claim that you have. If something is uncertain, provide the best complete implementation rather than repeatedly reopening an analysis loop. Reserve most of your generation budget for runnable Python code.
