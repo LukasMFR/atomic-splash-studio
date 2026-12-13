@@ -76,11 +76,17 @@ async def exercise(browser, client, output):
         await page.screenshot(path=output/f'{width}.png')
         if width <= 740:
             await page.click('#openSidebar')
+            await expect(page.locator('#searchChats')).to_be_focused()
             await page.click('#closeSidebar')
+            await expect(page.locator('#openSidebar')).to_be_focused()
         await page.click('#openInspector')
-        await page.get_by_role('tab', name='Système').click()
+        await expect(page.get_by_role('tab', name='Réglages')).to_be_focused()
+        await page.keyboard.press('ArrowRight')
+        await expect(page.get_by_role('tab', name='Système')).to_be_focused()
         await expect(page.locator('#apiKey')).to_be_in_viewport()
         await page.keyboard.press('Escape')
+        await expect(page.locator('#openInspector')).to_be_focused()
+        assert await page.locator('#inspector').evaluate('el => el.inert')
         await page.close()
     assert not errors, errors
 

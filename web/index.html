@@ -7,7 +7,7 @@
   <meta name="description" content="Atelier local de conversations, raisonnement et benchmarks pour Atomic Chat et Splash." />
   <title>Atomic Splash Studio — local inference workspace</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/app.css?v=1.1.0" />
+  <link rel="stylesheet" href="/app.css?v=1.1.5" />
   <link rel="stylesheet" href="/assets/prism/prism-tomorrow.min.css" />
   <script>try{document.documentElement.dataset.theme=localStorage.getItem('splash-studio-theme-choice-v2')||'system'}catch{document.documentElement.dataset.theme='system'}</script>
   <script src="/assets/prism/prism-core.min.js" defer></script>
@@ -20,7 +20,7 @@
   <script src="/assets/prism/prism-bash.min.js" defer></script>
   <script src="/assets/prism/prism-json.min.js" defer></script>
   <script src="/assets/prism/prism-sql.min.js" defer></script>
-  <script type="module" src="/app.js?v=1.1.0"></script>
+  <script type="module" src="/app.js?v=1.1.5"></script>
 </head>
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -53,7 +53,7 @@
   </svg>
   <a class="skip-link" href="#transcript">Aller à la conversation</a>
   <div class="shell" id="shell">
-    <button id="backdrop" type="button" class="backdrop" aria-label="Fermer les panneaux"></button>
+    <button id="backdrop" tabindex="-1" type="button" class="backdrop" aria-label="Fermer les panneaux"></button>
     <aside class="sidebar" id="sidebar" aria-label="Conversations">
       <div class="brand-row">
         <div class="mark" aria-hidden="true"><span class="mark-core"></span><span class="mark-orbit"></span></div>
@@ -73,20 +73,20 @@
     <section class="workspace" aria-label="Espace de conversation">
       <header class="topbar">
         <div class="topbar-start">
-          <button id="openSidebar" class="icon-btn mobile-only" aria-label="Ouvrir les conversations"><svg><use href="#ic-menu"/></svg></button>
-          <div class="thread-heading"><span class="small-meta">Conversation</span><button id="renameChat" class="thread-title" title="Renommer la conversation">Nouvelle conversation <svg><use href="#ic-chevron"/></svg></button></div>
+          <button id="openSidebar" aria-controls="sidebar" class="icon-btn mobile-only" aria-label="Ouvrir les conversations"><svg><use href="#ic-menu"/></svg></button>
+          <div class="thread-heading"><span class="small-meta">Conversation</span><button id="renameChat" class="thread-title" title="Renommer la conversation"><span id="threadName">Nouvelle conversation</span><svg><use href="#ic-chevron"/></svg></button></div>
         </div>
         <div class="topbar-actions">
           <div class="model-picker-wrap"><label class="sr-only" for="topModel">Modèle</label><select id="topModel" aria-label="Modèle actif" title="Modèle actif"><option value="">Sélectionner un modèle</option></select></div>
           <span id="streamStatus" class="top-status" aria-live="polite"><span class="status-dot"></span><span>Prêt</span></span>
           <button id="exportChat" class="icon-btn desktop-action" title="Exporter la conversation" aria-label="Exporter la conversation"><svg><use href="#ic-download"/></svg></button>
-          <button id="openInspector" class="icon-btn" title="Paramètres et statistiques" aria-label="Paramètres et statistiques"><svg><use href="#ic-settings"/></svg></button>
+          <button id="openInspector" aria-controls="inspector" class="icon-btn" title="Paramètres et statistiques" aria-label="Paramètres et statistiques"><svg><use href="#ic-settings"/></svg></button>
         </div>
       </header>
       <main class="transcript" id="transcript" aria-label="Messages"><div class="transcript-inner" id="messages">
-        <div class="welcome" id="welcome"><div class="welcome-sigil" aria-hidden="true"><span></span><i></i></div><h1>Ton espace d’expérimentation.</h1><p>Un atelier pour interroger Qwen4, explorer son raisonnement et garder des traces précises de chaque génération.</p><div class="welcome-prompts"><button data-template="python">Développer un programme Python <svg><use href="#ic-chevron"/></svg></button><button data-template="security">Tester un défi de cybersécurité <svg><use href="#ic-chevron"/></svg></button><button data-template="benchmark">Mesurer une réponse longue <svg><use href="#ic-chevron"/></svg></button></div></div>
+        <div class="welcome" id="welcome"><div class="welcome-sigil" aria-hidden="true"><span></span><i></i></div><h1>Ton espace d’expérimentation.</h1><p>Choisis un modèle local, pose ta question et consulte les mesures de chaque réponse dans l’inspecteur.</p><div class="welcome-prompts"><button data-template="python">Développer un programme Python <svg><use href="#ic-chevron"/></svg></button><button data-template="security">Tester un défi de cybersécurité <svg><use href="#ic-chevron"/></svg></button><button data-template="benchmark">Mesurer une réponse longue <svg><use href="#ic-chevron"/></svg></button></div></div>
       </div></main>
-      <div class="composer-area"><div class="composer-box"><form id="composeForm"><div id="attachmentTray" class="attachment-tray hidden" aria-live="polite"></div><label class="sr-only" for="prompt">Écrire un message au modèle</label><textarea id="prompt" name="prompt" rows="2" placeholder="Écris un message ou colle un prompt complexe…" spellcheck="true" autocapitalize="sentences"></textarea><div class="composer-bottom"><div class="composer-tools"><button id="attachFile" class="icon-btn" type="button" title="Joindre un fichier (texte, code, PDF, DOCX ou image)" aria-label="Joindre un fichier"><svg><use href="#ic-file"/></svg></button><input id="fileInput" class="sr-only" type="file" multiple aria-label="Joindre des documents" accept=".txt,.md,.markdown,.py,.json,.js,.ts,.tsx,.log,.csv,.yml,.yaml,.pdf,.docx,.png,.jpg,.jpeg,.webp,.gif,.sql,.html,.css,.sh,.xml,.toml"/><label class="mode-pill" title="Recherche via un service externe ; les requêtes quittent ton Mac."><input type="checkbox" id="webEnabled"/><span>Web</span></label><label class="mode-pill" title="Autoriser des fonctions locales limitées : calcul, date, fichiers joints et, si activé, recherche web."><input type="checkbox" id="toolsEnabled" checked/><span>Outils</span></label><label class="mode-pill" title="À activer seulement avec un modèle multimodal capable de recevoir des images."><input type="checkbox" id="visionEnabled"/><span>Vision</span></label><span id="composerInfo" class="composer-hint">Entrée pour envoyer · Maj + Entrée pour une ligne</span></div><div class="compose-actions"><span id="characterCount" class="character-count">0</span><button id="stopButton" type="button" class="button stop hidden"><svg><use href="#ic-square"/></svg> Arrêter</button><button id="sendButton" type="submit" class="button send" aria-label="Envoyer le message" title="Envoyer le message"><svg><use href="#ic-arrow"/></svg></button></div></div></form></div><div class="composer-footnote">Le modèle s'exécute localement. Les réponses peuvent contenir des erreurs.</div></div>
+      <div class="composer-area"><div class="composer-box"><form id="composeForm"><div id="attachmentTray" class="attachment-tray hidden" aria-live="polite"></div><label class="sr-only" for="prompt">Écrire un message au modèle</label><textarea id="prompt" maxlength="120000" name="prompt" rows="2" placeholder="Écris un message ou colle un prompt complexe…" spellcheck="true" autocapitalize="sentences"></textarea><div class="composer-bottom"><div class="composer-tools"><button id="attachFile" class="icon-btn" type="button" title="Joindre un fichier (texte, code, PDF, DOCX ou image)" aria-label="Joindre un fichier"><svg><use href="#ic-file"/></svg></button><input id="fileInput" class="sr-only" type="file" multiple aria-label="Joindre des documents" accept=".txt,.md,.markdown,.py,.json,.js,.ts,.tsx,.log,.csv,.yml,.yaml,.pdf,.docx,.png,.jpg,.jpeg,.webp,.gif,.sql,.html,.css,.sh,.xml,.toml"/><label class="mode-pill" title="Recherche via un service externe ; les requêtes quittent ton Mac."><input type="checkbox" id="webEnabled"/><span>Web</span></label><label class="mode-pill" title="Autoriser des fonctions locales limitées : calcul, date, fichiers joints et, si activé, recherche web."><input type="checkbox" id="toolsEnabled" checked/><span>Outils</span></label><label class="mode-pill" title="À activer seulement avec un modèle multimodal capable de recevoir des images."><input type="checkbox" id="visionEnabled"/><span>Vision</span></label><span id="composerInfo" class="composer-hint">Entrée pour envoyer · Maj + Entrée pour une ligne</span></div><div class="compose-actions"><span id="characterCount" class="character-count">0</span><button id="stopButton" type="button" class="button stop hidden"><svg><use href="#ic-square"/></svg> Arrêter</button><button id="sendButton" type="submit" class="button send" aria-label="Envoyer le message" title="Envoyer le message"><svg><use href="#ic-arrow"/></svg></button></div></div></form></div><div class="composer-footnote">Le modèle s'exécute localement. Les réponses peuvent contenir des erreurs.</div></div>
     </section>
 
     <aside id="inspector" class="inspector" aria-label="Paramètres et statistiques">
