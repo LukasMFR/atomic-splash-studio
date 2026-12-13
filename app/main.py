@@ -404,7 +404,7 @@ def attachments_for_chat(chat_id: str) -> dict[str,list[dict]]:
 @app.get("/api/capabilities")
 async def capabilities():
     import importlib.util
-    return {'version':'1.1.0','tools': ['calculator','current_datetime','web_search','read_webpage','read_attachment'],
+    return {'version':'1.1.3','tools': ['calculator','current_datetime','web_search','read_webpage','read_attachment'],
             'web_available':importlib.util.find_spec('ddgs') is not None,
             'pdf_available':importlib.util.find_spec('pypdf') is not None,
             'file_max_bytes':ext.MAX_UPLOAD_BYTES,'file_max_per_turn':ext.MAX_FILES_PER_TURN,
@@ -739,11 +739,26 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
                         '. Signale explicitement cet échec, sans inventer le contenu de la page.'})
             timeout=httpx.Timeout(connect=12,read=None,write=18,pool=10)
             async with httpx.AsyncClient(timeout=timeout,trust_env=False) as client:
-                for round_index in range(5):
+                # Reserve one final, tool-free completion after at most 12 research
+                # rounds. Otherwise a model that keeps requesting tools exhausts
+                # the loop and the user receives no report at all.
+                max_tool_calls = 12
+                max_research_rounds = 12
+                for round_index in range(max_research_rounds + 1):
                     if event.is_set() or await request.is_disconnected():break
-                    body=dict(payload);body['messages']=conversation
-                    if available_tools:
-                        body['tools']=available_tools;body['tool_choice']='auto';body['parallel_tool_calls']=False
+                    final_only = (round_index >= max_research_rounds or total_calls >= max_tool_calls)
+                    body=dict(payload)
+                    if final_only:
+                        body['messages']=[{'role':'system','content':(
+                            'Research phase complete. No further tools are available. '
+                            'Using only the evidence collected so far, produce the final answer now. '
+                            'Clearly identify missing sources or unverified claims; do not invent facts, '
+                            'tool results, citations or dates. If a full report is impossible, provide '
+                            'the best supported partial report rather than a blank response.')}]+conversation
+                    else:
+                        body['messages']=conversation
+                        if available_tools:
+                            body['tools']=available_tools;body['tool_choice']='auto';body['parallel_tool_calls']=False
                     assembled={};round_parts=[];round_finish=None
                     async with client.stream('POST',base+'/chat/completions',headers=headers,json=body) as res:
                         if res.status_code>=400:
@@ -806,8 +821,23 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
                     if event.is_set():break
                     calls=[c for _,c in sorted(assembled.items()) if c['function']['name']]
                     if calls:
+                        if final_only:
+                            # Defensive fallback for a proxy that still emits
+                            # tool_calls despite them not being advertised.
+                            error='Le modèle a demandé des outils pendant le dernier tour sans outils.'
+                            status='error'
+                            break
                         if not available_tools:raise RuntimeError('Le modèle demande des outils mais ils sont désactivés.')
-                        if total_calls+len(calls)>12:raise RuntimeError('Limite de 12 appels d’outils par génération atteinte.')
+                        if total_calls+len(calls)>max_tool_calls:
+                            # Respond with a synthetic tool error, then let the
+                            # following round write the final answer.
+                            conversation.append({'role':'assistant','content':''.join(round_parts) or None,'tool_calls':calls})
+                            for c in calls:
+                                if not c['id']:c['id']='call_'+uid().replace('-','')
+                                conversation.append({'role':'tool','tool_call_id':c['id'],'name':c['function']['name'],
+                                    'content':'{"ok":false,"error":"Tool budget exhausted; provide the final answer."}'})
+                            total_calls=max_tool_calls
+                            continue
                         for c in calls:
                             if not c['id']:c['id']='call_'+uid().replace('-','')
                         conversation.append({'role':'assistant','content':''.join(round_parts) or None,'tool_calls':calls})
@@ -824,7 +854,9 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
                             item={**item,'status':'done' if result['ok'] else 'error','result':result}
                             tool_events.append(item)
                             yield nd('tool_result',item)
-                            conversation.append({'role':'tool','tool_call_id':c['id'],'name':call_name,'content':json.dumps(result,ensure_ascii=False)[:18000]})
+                            # Compact third-party pages before passing them back to
+                            # the model: release pages can be extremely verbose.
+                            conversation.append({'role':'tool','tool_call_id':c['id'],'name':call_name,'content':json.dumps(result,ensure_ascii=False)[:8000]})
                             if event.is_set():break
                         # Remove prefetch from subsequent rounds? Keep it as context.
                         continue
@@ -832,7 +864,7 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
                     status='done'
                     break
                 else:
-                    status='error';error='Limite de 5 tours d’outils atteinte.'
+                    status='error';error='Le dernier tour n’a pas produit de réponse.'
                 if event.is_set():status='interrupted'
         except asyncio.CancelledError:
             status='interrupted';raise

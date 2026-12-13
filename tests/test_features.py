@@ -273,4 +273,75 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(events[2]['type'],'tool_result')
         self.assertIn('https://example.com',str(events[2]))
 
+
+    def test_long_research_prefetch_uses_subject(self):
+        prompt = """You are a senior analyst. Perform a large investigation.
+
+**Research topic: The state of local AI inference on Apple Silicon as of December 2026.**
+
+### Tasks
+Compare MLX and llama.cpp."""
+        name, args = e.prefetch_for_prompt(prompt)
+        self.assertEqual(name, 'web_search')
+        self.assertIn('local AI inference', args['query'])
+        self.assertNotIn('senior analyst', args['query'])
+        self.assertLessEqual(len(args['query']), 240)
+
+    def test_search_backend_fallback_and_empty_warning(self):
+        import sys
+        from types import SimpleNamespace
+        seen=[]
+        class FakeDDGS:
+            def text(self, query, max_results=5, backend='auto'):
+                seen.append(backend)
+                if backend == 'bing':
+                    return [{'title':'Official MLX','href':'https://github.com/ml-explore/mlx',
+                             'body':'A framework for Apple silicon'}]
+                return []
+        with patch.dict(sys.modules, {'ddgs': SimpleNamespace(DDGS=FakeDDGS)}):
+            result=e.web_search('Apple MLX inference',5)
+        self.assertEqual(seen,['auto','bing'])
+        self.assertEqual(result['count'],1)
+        self.assertIsNone(result['warning'])
+        class NoResults:
+            def text(self, query, max_results=5, backend='auto'): return []
+        with patch.dict(sys.modules, {'ddgs': SimpleNamespace(DDGS=NoResults)}):
+            empty=e.web_search('Apple MLX inference',5)
+        self.assertEqual(empty['count'],0)
+        self.assertIn('ne prouve pas',empty['warning'])
+
+    def test_twelve_tool_rounds_still_get_final_report(self):
+        state={'calls':0,'tools_on_last':None}
+        def handler(req):
+            state['calls']+=1
+            body=json.loads(req.content)
+            if state['calls']<=12:
+                self.assertIn('tools',body)
+                self.assertEqual(body['tool_choice'],'auto')
+                events=[{'choices':[{'delta':{'tool_calls':[{'index':0,
+                          'id':f'call_calc_{state["calls"]}',
+                          'type':'function','function':{'name':'calculator',
+                          'arguments':'{"expression":"7*6"}'}}]}}]},
+                        {'choices':[{'delta':{},'finish_reason':'tool_calls'}]}]
+            else:
+                state['tools_on_last']='tools' in body
+                self.assertIn('Research phase complete',str(body['messages']))
+                events=[{'choices':[{'delta':{'content':'Final report: 42, with limited evidence.'},
+                           'finish_reason':'stop'}]}]
+            return httpx.Response(200,content=b''.join(b'data: '+json.dumps(x).encode()+b'\n\n' for x in events)+b'data: [DONE]\n\n')
+        real=httpx.AsyncClient
+        transport=httpx.MockTransport(handler)
+        def make(*a,**kw):kw['transport']=transport;return real(*a,**kw)
+        with patch.object(b,'get_key',return_value=''), patch.object(b.httpx,'AsyncClient',side_effect=make):
+            r=self.client.post(f'/api/chats/{self.chat}/generate',json={
+                'content':'Research thoroughly then report','tools_enabled':True,'web_enabled':False})
+        events=[json.loads(line) for line in r.text.splitlines() if line.strip()]
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(state['calls'],13)
+        self.assertFalse(state['tools_on_last'])
+        self.assertEqual(len([v for v in events if v['type']=='tool_result']),12)
+        self.assertEqual(events[-1]['data']['status'],'done',events[-1])
+        self.assertIn('Final report',events[-1]['data']['html'])
+
+
 if __name__=='__main__':unittest.main()
