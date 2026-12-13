@@ -217,8 +217,8 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 kbd{background:var(--card);border:1px solid var(--rule);border-radius:4px;padding:2px 5px;font:10px var(--mono);color:var(--muted)}
 /* Feedback + dialogs */
 .toast-region{position:fixed;top:78px;left:50%;transform:translateX(-50%);z-index:300;display:grid;gap:8px;pointer-events:none;width:min(410px,calc(100vw - 30px))}
-.toast{padding:12px 15px;border:1px solid var(--rule);border-left:3px solid var(--accent);background:var(--elevated);color:var(--text);border-radius:8px;box-shadow:var(--shadow);font-size:12px;line-height:1.45;animation:toastin .18s ease-out}
-.toast.error{border-left-color:var(--danger)}
+.toast{--toast-tint:var(--accent);padding:12px 15px;border:1px solid var(--rule);background:color-mix(in srgb,var(--elevated) 84%,var(--toast-tint));color:var(--text);border-radius:8px;box-shadow:var(--shadow);font-size:12px;line-height:1.45;animation:toastin .18s ease-out}
+.toast.error{--toast-tint:var(--danger)}
 @keyframes toastin{from{transform:translateY(10px);opacity:0}to{transform:translateY(0);opacity:1}}
 dialog{background:var(--panel);border:1px solid var(--rule);color:var(--text);border-radius:12px;width:min(440px,calc(100vw - 26px));padding:24px;box-shadow:var(--shadow)}dialog::backdrop{background:rgb(3 9 17 / .72)}dialog h2{font-size:17px;letter-spacing:-.3px;margin:0 0 10px}dialog p{font-size:13px;color:var(--muted);margin:0 0 23px}.dialog-actions{display:flex;gap:10px;justify-content:flex-end}
 .hidden{display:none!important}
