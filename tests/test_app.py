@@ -50,6 +50,17 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(self.client.put('/api/settings',json=body).status_code,422)
         self.assertEqual(backend.read_config()['temperature'], .3)
 
+    def test_key_source_follows_actual_precedence(self):
+        with patch.dict(backend.os.environ, {'ATOMIC_CHAT_API_KEY':'', 'SPLASH_API_KEY':''}), \
+                patch.multiple(backend, _session_key='', _key_persisted=False):
+            response = self.client.put('/api/settings', json={'api_key':'fake-session-token'})
+            self.assertEqual(response.json()['key_store'], 'session')
+            self.assertNotIn('fake-session-token', response.text)
+            backend.os.environ['SPLASH_API_KEY'] = 'fake-env-token'
+            response = self.client.get('/api/settings')
+            self.assertEqual(response.json()['key_store'], 'environment')
+            self.assertNotIn('fake-env-token', response.text)
+
     def test_csrf_origin(self):
         r=self.client.post('/api/chats',headers={'Origin':'https://evil.example'},json={'title':'x'})
         self.assertEqual(r.status_code,403)

@@ -47,6 +47,7 @@ WEB = ROOT / "web"
 DB_PATH = DATA / "studio.sqlite3"
 ATTACH_DIR = DATA / "attachments"
 CONFIG_PATH = DATA / "config.json"
+VERSION = "1.1.5"
 DEFAULT_URL = "http://127.0.0.1:1337/v1"
 SERVICE_NAME = "Atomic Splash Studio / Local API"
 KEY_ACCOUNT = "local-atomic-chat"
@@ -122,6 +123,7 @@ def save_config(cfg: dict) -> None:
 
 # Attempt Keychain first. Without a Keychain, keep the secret only in this process.
 _session_key = ""
+_key_persisted = False
 try:
     import keyring
 except ImportError:
@@ -141,17 +143,27 @@ def get_key() -> str:
     return ""
 
 
+def key_status() -> dict:
+    if os.environ.get("ATOMIC_CHAT_API_KEY") or os.environ.get("SPLASH_API_KEY"):
+        return {"has_key": True, "key_store": "environment"}
+    if not get_key():
+        return {"has_key": False, "key_store": "none"}
+    return {"has_key": True, "key_store": "session" if _session_key and not _key_persisted else "keychain"}
+
+
 def set_key(value: str) -> bool:
     """Returns True if Keychain persisted the token, False for session-only."""
-    global _session_key
+    global _session_key, _key_persisted
+    _key_persisted = False
     _session_key = value
     if keyring is not None:
         try:
             if value:
                 keyring.set_password(SERVICE_NAME, KEY_ACCOUNT, value)
+                _key_persisted = keyring.get_password(SERVICE_NAME, KEY_ACCOUNT) == value
+                return _key_persisted
             else:
-                with contextlib.suppress(Exception):
-                    keyring.delete_password(SERVICE_NAME, KEY_ACCOUNT)
+                keyring.delete_password(SERVICE_NAME, KEY_ACCOUNT)
             return True
         except Exception:
             pass
@@ -318,13 +330,12 @@ async def favicon():
 
 @app.get("/api/health")
 async def health():
-    return {"ok": True, "version": "1.1.0", "database": True, "key_available": bool(get_key())}
+    return {"ok": True, "version": VERSION, "database": True, "key_available": bool(get_key())}
 
 
 @app.get("/api/settings")
 async def settings():
-    return {"settings": read_config(), "has_key": bool(get_key()),
-            "key_store": "keychain" if keyring is not None else "session", "data_dir": str(DATA)}
+    return {"settings": read_config(), **key_status(), "data_dir": str(DATA)}
 
 
 class SettingsUpdate(BaseModel):
@@ -374,7 +385,7 @@ async def update_settings(body: SettingsUpdate):
     persisted = None
     if body.api_key is not None:
         persisted = set_key(body.api_key.strip())
-    return {"settings": cfg, "has_key": bool(get_key()), "persisted_key": persisted}
+    return {"settings": cfg, **key_status(), "persisted_key": persisted}
 
 
 async def upstream(method: str, path: str, payload: dict | None = None, timeout: float = 25.0) -> dict:
@@ -433,7 +444,7 @@ def attachments_for_chat(chat_id: str, message_ids: list[str] | None = None) -> 
 @app.get("/api/capabilities")
 async def capabilities():
     import importlib.util
-    return {'version':'1.1.4','tools': ['calculator','current_datetime','web_search','read_webpage','read_attachment'],
+    return {'version':VERSION,'tools': ['calculator','current_datetime','web_search','read_webpage','read_attachment'],
             'web_available':importlib.util.find_spec('ddgs') is not None,
             'pdf_available':importlib.util.find_spec('pypdf') is not None,
             'file_max_bytes':ext.MAX_UPLOAD_BYTES,'file_max_per_turn':ext.MAX_FILES_PER_TURN,

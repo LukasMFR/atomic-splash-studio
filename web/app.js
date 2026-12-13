@@ -395,11 +395,19 @@ function templateText(key){return {
   benchmark:'Explain how transformer inference on Apple Silicon works: unified memory, bandwidth, Metal, MoE expert routing, SSD offloading and speculative decoding (DFlash2). Include accurate equations, practical benchmarks, caveats, and optimization strategies for an M3 Pro with 36 GB RAM. Be thorough but avoid repetition.',
 }[key]||''}
 async function loadPresets(){state.presets=await api('/api/presets');const sel=$('#presetSelect');sel.replaceChildren();const opt=document.createElement('option');opt.value='';opt.textContent='Réglages actuels';sel.append(opt);for(const p of state.presets){const el=document.createElement('option');el.value=p.id;el.textContent=p.name;sel.append(el)}}
+function showKeyStatus(data){
+  const messages={
+    environment:'La clé définie dans l’environnement du serveur est prioritaire.',
+    keychain:'Clé disponible dans le trousseau du système.',
+    session:'Clé conservée en mémoire pour cette session uniquement.',
+    none:'Aucune clé configurée. Laisse ce champ vide si le moteur fonctionne sans clé.'
+  };
+  $('#keyStatus').textContent=messages[data.key_store]||messages.none;
+}
 async function bootstrap(){
-  try{const data=await api('/api/settings');state.settings=data.settings;let clientTheme=null;try{clientTheme=localStorage.getItem('splash-studio-theme-choice-v2')}catch{};setTheme(clientTheme||'system');populateSettings();$('#keyStatus').textContent=data.has_key?(data.key_store==='keychain'?'Clé enregistrée dans le Trousseau macOS.':'Clé disponible pour cette session.'):'Clé non configurée. Elle ne sera pas enregistrée dans le navigateur.';$('#dataPath').textContent=data.data_dir;
+  try{const data=await api('/api/settings');state.settings=data.settings;let clientTheme=null;try{clientTheme=localStorage.getItem('splash-studio-theme-choice-v2')}catch{};setTheme(clientTheme||'system');populateSettings();showKeyStatus(data);$('#dataPath').textContent=data.data_dir;
     restoreModes();Promise.allSettled([refreshModels(),loadPresets(),loadCapabilities(),listChats()]);
     const fromURL=new URLSearchParams(location.search).get('chat');if(fromURL){try{await selectChat(fromURL,false)}catch{history.replaceState(null,'','/')}}else if(!state.chat)showChat();
-    if(!data.has_key){toast('Configure la clé API dans l’onglet Système pour te connecter à Atomic Chat.');}
   }catch(e){toast('Impossible d’initialiser Studio : '+e.message,true)}
 }
 function bind(){
@@ -449,7 +457,7 @@ function bind(){
   $('#settingsForm').addEventListener('submit',async e=>{e.preventDefault();try{const settings=formSettings();const res=await api('/api/settings',{method:'PUT',body:JSON.stringify({settings})});state.settings=res.settings;toast('Réglages enregistrés.')}catch(e){toast(e.message,true)}});
   $('#settingsForm [name=temperature]').addEventListener('input',e=>{$('#tempOutput').textContent=num(e.target.value,2)});
   $('#resetParams').addEventListener('click',()=>{const presets={temperature:.3,top_p:.8,top_k:20,min_p:.05,repeat_penalty:1.05,frequency_penalty:0,presence_penalty:0,effort:'high',thinking_budget:4096,max_tokens:16000};state.settings={...state.settings,...presets};populateSettings();toast('Réglages réinitialisés. Enregistre pour les conserver.')});
-  $('#connectionForm').addEventListener('submit',async e=>{e.preventDefault();try{const u=$('#connectionForm [name=api_url]').value;const key=$('#apiKey').value;const body={settings:{api_url:u}};if(key)body.api_key=key;const result=await api('/api/settings',{method:'PUT',body:JSON.stringify(body)});state.settings=result.settings;$('#apiKey').value='';$('#keyStatus').textContent=result.persisted_key===false?'Clé conservée en mémoire pour cette session uniquement.':result.has_key?'Clé disponible côté serveur (Trousseau macOS si installé).':'Clé manquante.';await refreshModels();toast(state.connected?'Connexion enregistrée et vérifiée.':'Connexion enregistrée. Le moteur ne répond pas encore.',!state.connected)}catch(e){toast(e.message,true)}});
+  $('#connectionForm').addEventListener('submit',async e=>{e.preventDefault();try{const u=$('#connectionForm [name=api_url]').value;const key=$('#apiKey').value;const body={settings:{api_url:u}};if(key)body.api_key=key;const result=await api('/api/settings',{method:'PUT',body:JSON.stringify(body)});state.settings=result.settings;$('#apiKey').value='';showKeyStatus(result);await refreshModels();toast(state.connected?'Connexion enregistrée et vérifiée.':'Connexion enregistrée. Le moteur ne répond pas encore.',!state.connected)}catch(e){toast(e.message,true)}});
   $('#importCLI').addEventListener('click',async()=>{try{const r=await api('/api/import-cli',{method:'POST'});await listChats();toast(`${r.imported} test(s) CLI importé(s).`)}catch(e){toast(e.message,true)}});
   $('#backupData').addEventListener('click',()=>{location.href='/api/backup-full'});
   $('#savePreset').addEventListener('click',async()=>{const name=$('#presetName').value.trim();if(!name){toast('Donne un nom à ton profil.',true);return};try{await api('/api/presets',{method:'POST',body:JSON.stringify({name,settings:formSettings()})});$('#presetName').value='';await loadPresets();toast('Profil enregistré.')}catch(e){toast(e.message,true)}});
