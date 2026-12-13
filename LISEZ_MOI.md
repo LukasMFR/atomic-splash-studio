@@ -13,7 +13,7 @@ chmod +x lancer.command
 ./lancer.command
 ```
 
-4. Safari ouvre **http://127.0.0.1:8765**. Dans l'onglet *Système* de l'inspecteur, renseigne l'URL de ton API Atomic Chat (normalement `http://127.0.0.1:1337/v1`) et **une nouvelle clé API**. Clique sur *Enregistrer la connexion*, puis sélectionne Qwen4 dans le menu supérieur.
+4. Le navigateur par défaut ouvre **http://127.0.0.1:8765**. Dans l'onglet *Système* de l'inspecteur, renseigne l'URL de ton API Atomic Chat (normalement `http://127.0.0.1:1337/v1`) et une clé API si le moteur en exige une. Clique sur *Enregistrer la connexion*, puis sélectionne Qwen4 dans le menu supérieur.
 
 Le lancement crée `.venv/` dans le dossier du projet et installe FastAPI, Uvicorn, httpx, Mistune, Bleach et keyring.
 
@@ -26,14 +26,14 @@ Le lancement crée `.venv/` dans le dossier du projet et installe FastAPI, Uvico
 - **Observabilité** : durée, TTFT, tokens API, vitesse, état d'arrêt, indicateurs exacts versus estimés.
 - **Exports** Markdown/JSON, sauvegarde SQLite, import **en lecture seule** des résultats de l'ancien CLI `test_atomic_splash/resultats_splash/`.
 - **Thème clair/sombre/auto**, interface mobile responsive, recherche `⌘ K`, nouvelle conversation `⌘ N`, envoi `Entrée`.
-- **Fichier texte en pièce jointe** : inséré dans le prompt (200 Ko maximum), non exécuté.
+- **Pièces jointes** — six fichiers de 8 Mio maximum chacun, avec extraction de texte et option Vision pour les images. Voir le [guide des outils](docs/WEB_FILES_TOOLS.md).
 
 ## Emplacements
 
 ```text
 Documents/LLM/
 ├── test_atomic_splash/                 # ancien CLI intact
-└── atomic_splash_studio/
+└── atomic-splash-studio/
     ├── lancer.command
     ├── launch.py
     ├── app/                         # API backend locale
@@ -67,7 +67,7 @@ Le proxy API d'Atomic Chat **peut ignorer les champs spécifiques à Splash**, c
 
 ## Performances
 
-Pas de React, Next, bundler ou dépendances réseau dans le navigateur. JavaScript natif, styles CSS natifs, PrismJS et MathJax SVG embarqués (chargé seulement si nécessaire), messages par lots via `requestAnimationFrame`. SQLite en mode WAL et récupération d'une centaine de messages par page. Utilisation de `content-visibility:auto` pour les grands historiques. Aucun appel vers le cloud : le site consomme uniquement tes APIs localhost.
+Pas de React, Next, bundler ou dépendances réseau dans le navigateur. JavaScript natif, styles CSS natifs, PrismJS et MathJax SVG embarqués (chargé seulement si nécessaire), messages par lots via `requestAnimationFrame`. SQLite en mode WAL et récupération d'une centaine de messages par page. Utilisation de `content-visibility:auto` pour les grands historiques. L’inférence reste locale. Si tu actives Web, les requêtes de recherche et de lecture quittent ta machine. Ce choix est mémorisé par le navigateur.
 
 ## Tester
 
@@ -83,7 +83,7 @@ Le navigateur peut être testé sur `http://127.0.0.1:8765` depuis ton Mac. Les 
 - La réouverture d'un chat après une interruption charge le contenu sauvegardé, mais ne reprend pas une génération interrompue au milieu d'un flux.
 - L'historique complet est conservé dans SQLite. Par prudence, au plus 60 messages récents sont transmis par requête ; les très longues conversations nécessiteraient un mécanisme de synthèse.
 - Une réponse structurée complexe dépend du format de streaming renvoyé par ton serveur. Les réponses Chat Completions OpenAI (avec `delta.content` et `delta.reasoning_content`) sont prises en charge.
-- Les tokens estimés à partir des caractères ne sont pas des nombres exacts. La vitesse officielle est calculée uniquement si l'API transmet `usage.completion_tokens`.
+- Les tokens estimés à partir des caractères ne sont pas des nombres exacts. Le débit affiché peut provenir des mesures du moteur ou être calculé à partir des tokens reçus.
 
 ## Conception et références de design
 

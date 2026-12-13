@@ -14,7 +14,7 @@ Serveur FastAPI local (127.0.0.1:8765)
    ├─ Recherche DDGS (sur option explicite Web)
    ├─ Fonctions sûres: calculator / current_datetime / read_attachment
    ├─ Lecture web HTTPS publique, sans redirection (option Web)
-   └─ Agent loop: maximum 5 tours et 12 appels d'outil par message
+   └─ Agent loop: 12 tours et 12 appels maximum, puis 2 essais de synthèse au plus
           ↓
 Atomic Chat, API locale OpenAI-compatible (127.0.0.1:1337/v1)
           ↓
@@ -30,7 +30,7 @@ Splash / Qwen4 (réflexion, réponse, tool_calls)
 
 ## Recherche web
 
-Web est désactivé au premier lancement. Lorsque l’utilisateur l’active, le serveur envoie une requête au fournisseur externe DDGS ; cinq résultats maximum sont injectés dans le contexte et affichés dans les traces. Si le modèle appelle à nouveau `web_search`, le backend recherche puis lui retourne les nouveaux résultats.
+Web est désactivé au premier lancement. Lorsque l’utilisateur l’active, le serveur lit directement le lien HTTPS fourni ou envoie une requête au fournisseur externe DDGS ; cinq résultats maximum sont injectés dans le contexte et affichés dans les traces. Si le modèle appelle à nouveau `web_search`, le backend recherche puis lui retourne les nouveaux résultats.
 
 Cette recherche ne passe pas par les connecteurs MCP déjà présents dans Atomic Chat. Elle est **indépendante**. Aucun accès au réseau n’est nécessaire quand Web est désactivé.
 
@@ -44,7 +44,7 @@ Formats : texte UTF-8 (ou latin-1 de secours), Markdown, code source, CSV/JSON, 
 
 Le texte est limité à ~48 000 caractères par fichier. Six pièces jointes maximum par message. Les PDF scannés nécessiteraient un OCR distinct, non inclus. Les images ne sont pas analysées par un modèle texte : active **Vision** uniquement avec un modèle multimodal effectivement compatible avec le backend. Pour une requête d’image, Studio envoie le format OpenAI `image_url` avec data URI base64.
 
-L’outil `read_attachment` n’autorise que les identifiants appartenant à la conversation courante, et jamais de chemins de fichiers.
+L’outil `read_attachment` n’autorise que les identifiants des fichiers déjà envoyés dans la conversation courante, et jamais de chemins de fichiers.
 
 ## Tools et sécurité
 
@@ -63,7 +63,7 @@ Aucune exécution automatique de scripts, shell, Python ni capacité d’écritu
 ## Exécution et vérifications
 
 ```bash
-cd "$HOME/Documents/LLM/atomic_splash_studio"
+cd "$HOME/Documents/LLM/atomic-splash-studio"
 ./lancer.command
 
 # Dans un autre terminal
