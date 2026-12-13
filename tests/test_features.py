@@ -344,6 +344,13 @@ class FeatureTests(unittest.TestCase):
         self.assertIn('https://example.com',str(events[2]))
 
 
+    def test_french_research_subject_and_malformed_urls(self):
+        _, args = e.prefetch_for_prompt('Consignes\nSujet de recherche : météo spatiale\nDétails')
+        self.assertEqual(args['query'], 'météo spatiale')
+        self.assertEqual(e.first_web_url('https://[ puis https://example.com'), 'https://example.com')
+        with self.assertRaises(ValueError):
+            e._check_public_https('https://example.com\\@localhost')
+
     def test_long_research_prefetch_uses_subject(self):
         prompt = """You are a senior analyst. Perform a large investigation.
 
@@ -366,8 +373,9 @@ Compare MLX and llama.cpp."""
                 seen.append(backend)
                 if backend == 'bing':
                     return [{'title':'Official MLX','href':'https://github.com/ml-explore/mlx',
-                             'body':'A framework for Apple silicon'}]
-                return []
+                             'body':'A framework for Apple silicon'},
+                            {'href':'https://github.com/ml-explore/mlx#readme'}]
+                return [{'href': 42}, {'url':'https://['}, {'href':'javascript:void(0)'}]
         with patch.dict(sys.modules, {'ddgs': SimpleNamespace(DDGS=FakeDDGS)}):
             result=e.web_search('Apple MLX inference',5)
         self.assertEqual(seen,['auto','bing'])
