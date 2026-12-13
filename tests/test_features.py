@@ -344,4 +344,79 @@ Compare MLX and llama.cpp."""
         self.assertIn('Final report',events[-1]['data']['html'])
 
 
+    def test_final_xml_tool_markup_triggers_clean_retry(self):
+        """Reproduces the user's 13-tool research run followed by raw XML."""
+        state={'calls':0,'final_bodies':[]}
+        xml='<tool_call>\n<function=read_webpage>\n<parameter=url>\nhttps://lmstudio.ai/blog\n</parameter>\n</function>\n</tool_call>'
+        def handler(req):
+            state['calls']+=1
+            body=json.loads(req.content)
+            if state['calls']<=12:
+                self.assertIn('tools',body)
+                events=[{'choices':[{'delta':{'tool_calls':[{'index':0,
+                          'id':f'call_calc_{state["calls"]}',
+                          'type':'function','function':{'name':'calculator',
+                          'arguments':'{"expression":"7*6"}'}}]}}]},
+                        {'choices':[{'delta':{},'finish_reason':'tool_calls'}]}]
+            else:
+                state['final_bodies'].append(body)
+                self.assertNotIn('tools',body)
+                self.assertFalse(any(m.get('role')=='tool' for m in body['messages']))
+                self.assertIn('VERIFIED TOOL RESULTS',str(body['messages']))
+                if state['calls']==13:
+                    events=[{'choices':[{'delta':{'content':xml[:10]}}]},
+                            {'choices':[{'delta':{'content':xml[10:]},'finish_reason':'stop'}]}]
+                else:
+                    events=[{'choices':[{'delta':{'content':'# Verified report\n'}}]},
+                            {'choices':[{'delta':{'content':'Result: 42, backed by the calculator.'},'finish_reason':'stop'}]}]
+            return httpx.Response(200,content=b''.join(b'data: '+json.dumps(x).encode()+b'\n\n' for x in events)+b'data: [DONE]\n\n')
+        real=httpx.AsyncClient
+        transport=httpx.MockTransport(handler)
+        def make(*a,**kw):kw['transport']=transport;return real(*a,**kw)
+        with patch.object(b,'get_key',return_value=''), patch.object(b.httpx,'AsyncClient',side_effect=make):
+            r=self.client.post(f'/api/chats/{self.chat}/generate',json={
+                'content':'Research thoroughly then report','tools_enabled':True,'web_enabled':False})
+        events=[json.loads(line) for line in r.text.splitlines() if line.strip()]
+        self.assertEqual(state['calls'],14)
+        self.assertEqual(events[-1]['data']['status'],'done',events[-1])
+        self.assertIn('Verified report',events[-1]['data']['html'])
+        self.assertNotIn('<tool_call>',events[-1]['data']['html'])
+        self.assertNotIn('<tool_call>',str([x['data'] for x in events if x['type']=='delta']))
+        self.assertIn('previous attempt produced XML',str(state['final_bodies'][-1]['messages']))
+
+    def test_final_repeated_tool_markup_reports_explicit_error(self):
+        xml='<tool_call>\n<function=calculator><parameter=expression>7*6</parameter></function>\n</tool_call>'
+        calls=[]
+        def handler(req):
+            calls.append(json.loads(req.content))
+            if len(calls)==1:
+                self.assertIn('tools',calls[-1])
+            else:
+                self.assertNotIn('tools',calls[-1])
+            events=[{'choices':[{'delta':{'content':xml},'finish_reason':'stop'}]}]
+            return httpx.Response(200,content=b'data: '+json.dumps(events[0]).encode()+b'\n\ndata: [DONE]\n\n')
+        real=httpx.AsyncClient
+        transport=httpx.MockTransport(handler)
+        def make(*a,**kw):kw['transport']=transport;return real(*a,**kw)
+        with patch.object(b,'get_key',return_value=''), patch.object(b.httpx,'AsyncClient',side_effect=make):
+            r=self.client.post(f'/api/chats/{self.chat}/generate',json={
+                'content':'Find evidence and report','tools_enabled':True,'web_enabled':False})
+        events=[json.loads(line) for line in r.text.splitlines() if line.strip()]
+        self.assertEqual(len(calls),3)
+        self.assertEqual(events[-1]['data']['status'],'error')
+        self.assertIn('contin',events[-1]['data']['error'])
+        self.assertEqual(events[-1]['data']['html'],'')
+        self.assertIn('error',[x['type'] for x in events])
+
+    def test_evidence_summary_does_not_repeat_large_untrusted_pages(self):
+        source={'id':'tool1','name':'read_webpage','arguments':{'url':'https://example.com'},
+                'status':'done','result':{'ok':True,'data':{
+                    'url':'https://example.com','text':'x'*150000}}}
+        summary=b._compact_research_evidence([source,source])
+        self.assertLess(len(summary),3500)
+        self.assertEqual(summary.count('https://example.com'),2)
+        self.assertTrue(b._tool_markup_only('<tool_call><function=read_webpage><parameter=url>x</parameter></function></tool_call>'))
+        self.assertFalse(b._tool_markup_only('Please read <tool_call> instead of stopping.'))
+
+
 if __name__=='__main__':unittest.main()
