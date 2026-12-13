@@ -12,7 +12,28 @@ const sec = x => x == null || !Number.isFinite(Number(x)) ? '—' : `${num(x,2)}
 const when = t => {if(!t)return '';const date = new Date(t);return Number.isNaN(date.getTime())?'':new Intl.DateTimeFormat('fr-FR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}).format(date)};
 function icon(id){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');const use=document.createElementNS('http://www.w3.org/2000/svg','use');use.setAttribute('href',`#ic-${id}`);svg.appendChild(use);svg.setAttribute('aria-hidden','true');return svg}
 function escapeAttr(s){return String(s??'').replace(/[&"'<>]/g,c=>({'&':'&amp;','"':'&quot;',"'":'&#39;','<':'&lt;','>':'&gt;'}[c]))}
-function toast(msg,isError=false){const el=document.createElement('div');el.className=`toast${isError?' error':''}`;el.textContent=msg;$('#toastRegion').append(el);setTimeout(()=>{el.remove()},6000)}
+function toast(msg,isError=false){
+  const el=document.createElement('div');
+  el.className=`toast${isError?' error':''}`;
+  const message=document.createElement('span');
+  message.textContent=msg;
+  const close=document.createElement('button');
+  close.type='button';
+  close.className='icon-btn toast-close';
+  close.setAttribute('aria-label','Fermer la notification');
+  close.append(icon('x'));
+  const dismiss=()=>el.remove();
+  close.addEventListener('click',()=>{
+    clearTimeout(timeout);
+    dismiss();
+  });
+  el.append(message,close);
+  $('#toastRegion').append(el);
+  const timeout=setTimeout(()=>{
+    if(document.activeElement===close)close.addEventListener('blur',dismiss,{once:true});
+    else dismiss();
+  },6000);
+}
 async function api(url, opts={}){
   const res=await fetch(url,{headers:{'Accept':'application/json',...(opts.body?{'Content-Type':'application/json'}:{}),...opts.headers},cache:'no-store',...opts});
   if(!res.ok){let msg=`HTTP ${res.status}`;try{const obj=await res.json();msg=obj.detail||obj.message||msg}catch{};throw Error(typeof msg==='string'?msg:JSON.stringify(msg))}
