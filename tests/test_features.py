@@ -107,6 +107,68 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(data['files'][0]['name'],'app')
         self.assertEqual(len(calls),3)
 
+    def test_github_fallback_to_french_readme(self):
+        """The actual user's repository has LISEZ_MOI.md rather than README.md."""
+        import base64
+        target = 'https://github.com/LukasMFR/atomic-splash-studio'
+        calls = []
+        text = '# Atomic Splash Studio\n\nApplication web locale pour Qwen4.'
+        def handler(req):
+            calls.append(str(req.url))
+            if req.url.path.endswith('/contents'):
+                return httpx.Response(200, json=[
+                    {'name': 'app', 'type': 'dir'},
+                    {'name': 'LISEZ_MOI.md', 'type': 'file',
+                     'html_url': target + '/blob/main/LISEZ_MOI.md'}])
+            if req.url.path.endswith('/readme'):
+                return httpx.Response(404, json={'message': 'Not Found'})
+            if req.url.path.endswith('/contents/LISEZ_MOI.md'):
+                return httpx.Response(200, json={
+                    'name': 'LISEZ_MOI.md', 'type': 'file', 'encoding': 'base64',
+                    'content': base64.b64encode(text.encode()).decode('ascii')})
+            return httpx.Response(200, json={
+                'full_name': 'LukasMFR/atomic-splash-studio',
+                'html_url': target, 'description': 'Local AI workbench',
+                'default_branch': 'main', 'language': 'Python'})
+        real = httpx.Client
+        mock_transport = httpx.MockTransport(handler)
+        def make(*a, **kw):
+            kw['transport'] = mock_transport
+            return real(*a, **kw)
+        with patch.object(e, '_check_public_https', side_effect=lambda url: url), \
+             patch.object(e.httpx, 'Client', side_effect=make):
+            result = e.read_webpage(target)
+        self.assertEqual(result['readme'], text)
+        self.assertEqual(result['readme_file'], 'LISEZ_MOI.md')
+        self.assertEqual(result['readme_url'], target + '/blob/main/LISEZ_MOI.md')
+        self.assertEqual(len(calls), 4)
+
+    def test_github_readme_json_base64(self):
+        import base64
+        target = 'https://github.com/LukasMFR/atomic-splash-studio'
+        text = '# README\nAn actual description.'
+        def handler(req):
+            if req.url.path.endswith('/contents'):
+                return httpx.Response(200, json=[{'name': 'README.md', 'type':'file'}])
+            if req.url.path.endswith('/readme'):
+                return httpx.Response(200, json={'name':'README.md','type':'file',
+                    'encoding':'base64', 'content': base64.b64encode(text.encode()).decode('ascii'),
+                    'html_url': target + '/blob/main/README.md'})
+            return httpx.Response(200, json={
+                'full_name':'LukasMFR/atomic-splash-studio', 'html_url':target,
+                'description':'Local AI workbench', 'default_branch':'main'})
+        real=httpx.Client
+        transport=httpx.MockTransport(handler)
+        def make(*args, **kwargs):
+            kwargs['transport'] = transport
+            return real(*args, **kwargs)
+        with patch.object(e, '_check_public_https', side_effect=lambda url:url), \
+             patch.object(e.httpx, 'Client', side_effect=make):
+            result=e.read_webpage(target)
+        self.assertEqual(result['readme'], text)
+        self.assertEqual(result['readme_file'], 'README.md')
+        self.assertTrue(result['readme_url'].endswith('/README.md'))
+
     def test_pdf_extract(self):
         import pypdf
         writer=pypdf.PdfWriter();writer.add_blank_page(width=250,height=200)
