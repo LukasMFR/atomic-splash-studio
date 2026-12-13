@@ -585,6 +585,54 @@ class MsgRequest(BaseModel):
     send_images: bool = False
 
 
+async def model_frames(response: httpx.Response, stop_event: asyncio.Event) -> AsyncIterator[dict]:
+    """Accept SSE, line-delimited JSON and a final frame without a blank line."""
+    lines = response.aiter_lines()
+    stopped = asyncio.create_task(stop_event.wait())
+    pending = None
+    parts = []
+    try:
+        while not stop_event.is_set():
+            pending = asyncio.create_task(lines.__anext__())
+            await asyncio.wait((pending, stopped), return_when=asyncio.FIRST_COMPLETED)
+            if stopped.done():
+                return
+            try:
+                line = pending.result()
+            except StopAsyncIteration:
+                line = None
+            if line and line.startswith(('event:', ':', 'id:', 'retry:')):
+                continue
+            if line and line.startswith('data:'):
+                parts.append(line[5:].lstrip())
+                continue
+            if line:
+                parts.append(line)
+            if parts:
+                raw = '\n'.join(parts).strip()
+                parts.clear()
+                if raw == '[DONE]':
+                    return
+                try:
+                    obj = json.loads(raw)
+                except ValueError as exc:
+                    raise RuntimeError('Réponse JSON invalide du moteur local.') from exc
+                if not isinstance(obj, dict):
+                    raise RuntimeError('Format de réponse du moteur non reconnu.')
+                if obj.get('error'):
+                    error = obj['error']
+                    detail = error.get('message', error) if isinstance(error, dict) else error
+                    raise RuntimeError(f'API locale : {str(detail)[:350]}')
+                yield obj
+            if line is None:
+                return
+    finally:
+        stopped.cancel()
+        if pending is not None:
+            pending.cancel()
+            await asyncio.gather(pending, stopped, return_exceptions=True)
+
+
 def sse_data(obj: dict) -> list[tuple[str,str]]:
     result=[]
     # Unified OpenAI chat-completions shape.
@@ -806,7 +854,8 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
     event=asyncio.Event();active[chat_id]=event
     base=read_config()['api_url']
     headers={'Accept':'text/event-stream','Content-Type':'application/json'}
-    if get_key():headers['Authorization']=f'Bearer {get_key()}'
+    key = get_key()
+    if key:headers['Authorization']=f'Bearer {key}'
     available_tools=ext.tool_catalog(web=req.web_enabled,files=bool(allowed_files)) if req.tools_enabled else []
 
     async def iterator() -> AsyncIterator[bytes]:
@@ -814,8 +863,8 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
         usage:dict={};timings:dict={};error=None
         thoughts:list[str]=[];answer:list[str]=[];chunks=0;last_save=0.0;tool_events=[];total_calls=0
         status='interrupted';conversation=list(history)
-        yield nd('start',{'user_id':user_id,'assistant_id':asst_id,'model':model,'attachments':[attachment_public(x) for x in attached]})
         try:
+            yield nd('start',{'user_id':user_id,'assistant_id':asst_id,'model':model,'attachments':[attachment_public(x) for x in attached]})
             # "Web" is opt-in. Prefetch means a search happens even when a small
             # local model fails to emit structured tool calls.
             if req.web_enabled:
@@ -835,7 +884,7 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
                     conversation.insert(0,{'role':'system','content':
                         'La consultation web a échoué : '+str(result.get('error','erreur inconnue'))[:250]+
                         '. Signale explicitement cet échec, sans inventer le contenu de la page.'})
-            timeout=httpx.Timeout(connect=12,read=None,write=18,pool=10)
+            timeout=httpx.Timeout(connect=12,read=300,write=18,pool=10)
             async with httpx.AsyncClient(timeout=timeout,trust_env=False) as client:
                 # Reserve one final, tool-free completion after at most 12 research
                 # rounds. Otherwise a model that keeps requesting tools exhausts
@@ -864,19 +913,10 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
                         if res.status_code>=400:
                             msg=(await res.aread())[:350].decode('utf-8','replace')
                             raise RuntimeError('Clé API refusée (401).' if res.status_code==401 else f'API locale HTTP {res.status_code} : {msg}')
-                        lines=[]
-                        async for line in res.aiter_lines():
-                            if event.is_set() or await request.is_disconnected():break
-                            if line.startswith('data:'):
-                                lines.append(line[5:].lstrip(' '));continue
-                            if line and not line.startswith(('event:',':','id:','retry:')):
-                                lines.append(line)
-                            if line or not lines:continue
-                            raw='\n'.join(lines);lines.clear()
-                            if raw=='[DONE]':break
-                            try:obj=json.loads(raw)
-                            except ValueError:continue
-                            if not isinstance(obj,dict):continue
+                        async for obj in model_frames(res, event):
+                            if await request.is_disconnected():
+                                event.set()
+                                break
                             if isinstance(obj.get('usage'),dict):
                                 for k,v in obj['usage'].items():
                                     if isinstance(v,int) and k in ('prompt_tokens','completion_tokens','total_tokens'):
@@ -924,13 +964,6 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
                                     if at-last_save>0.85:
                                         update_message(asst_id,''.join(answer),''.join(thoughts),'streaming',tool_events=tool_events)
                                         last_save=at
-                        # process any final NDJSON fragment without a blank line
-                        if lines and not event.is_set():
-                            with contextlib.suppress(ValueError):
-                                obj=json.loads('\n'.join(lines))
-                                if isinstance(obj.get('usage'),dict):usage.update(obj['usage'])
-                                for choice in obj.get('choices',[]):
-                                    if choice.get('finish_reason'):round_finish=choice['finish_reason']
                     if event.is_set():break
                     calls=[c for _,c in sorted(assembled.items()) if c['function']['name']]
                     final_text=''.join(round_parts).strip()
@@ -1006,7 +1039,9 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
             status='interrupted';raise
         except Exception as exc:
             status='error'
-            error=str(exc).replace(get_key(),'[secret]') if get_key() else str(exc)
+            error=str(exc).replace(key,'[secret]') if key else str(exc)
+            if isinstance(exc, httpx.ReadTimeout):
+                error='Le moteur local ne répond plus depuis 5 minutes.'
             yield nd('error',{'message':error})
         finally:
             elapsed=round(time.monotonic()-start,3)
@@ -1022,10 +1057,10 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
                      'approx_total_tokens':approx,'tokens_per_second':actual_speed,
                      'estimated_tokens_per_second':round(approx/max(elapsed,.001),2),'chunks':chunks,
                      'has_answer':bool(''.join(answer).strip()),'note':'Les estimations en tokens ne remplacent pas les comptes de l’API ; avec plusieurs appels, le débit renvoyé peut correspondre au dernier tour.'}
-            update_message(asst_id,''.join(answer),''.join(thoughts),status,metrics=metrics,usage=usage,finish=finish,error=error,tool_events=tool_events)
             active.pop(chat_id,None)
-            if not await request.is_disconnected():
-                yield nd('done',{'assistant_id':asst_id,'status':status,'finish_reason':finish,
+            update_message(asst_id,''.join(answer),''.join(thoughts),status,metrics=metrics,usage=usage,finish=finish,error=error,tool_events=tool_events)
+        if not await request.is_disconnected():
+            yield nd('done',{'assistant_id':asst_id,'status':status,'finish_reason':finish,
                                  'usage':usage,'metrics':metrics,'tool_events':tool_events,
                                  'html':markdown_html(''.join(answer)),'error':error})
     return StreamingResponse(iterator(),media_type='application/x-ndjson',headers={

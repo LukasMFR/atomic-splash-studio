@@ -200,6 +200,36 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(len(ids), 4)
         self.assertEqual(ids[::-1], [m['id'] for m in exported])
 
+    def test_final_frame_and_ndjson(self):
+        for prefix, separator in [(b'data: ', b'\n\n'), (b'', b'\n')]:
+            data = separator.join(prefix + json.dumps({'choices':[{'delta':{'content':part}}]}).encode()
+                                  for part in ('Bon', 'jour'))
+            response = self.generate_with(lambda req: httpx.Response(200, content=data))
+            self.assertIn('Bonjour', json.loads(response.text.splitlines()[-1])['data']['html'])
+
+    def test_stream_error_is_redacted_and_not_retried(self):
+        calls = []
+        def handler(req):
+            calls.append(req.url.path)
+            return httpx.Response(200, content=b'data: {"error":{"message":"refused mock-key"}}\n\n')
+        response = self.generate_with(handler)
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn('mock-key', response.text)
+        self.assertEqual(json.loads(response.text.splitlines()[-1])['data']['status'], 'error')
+        self.assertNotIn(self.chat, b.active)
+
+    def test_stop_while_waiting_for_tokens(self):
+        import asyncio
+        async def run():
+            stop = asyncio.Event()
+            class Idle:
+                async def aiter_lines(self):
+                    stop.set()
+                    await asyncio.sleep(10)
+                    yield 'late'
+            return [frame async for frame in b.model_frames(Idle(), stop)]
+        self.assertEqual(asyncio.run(asyncio.wait_for(run(), 1)), [])
+
     def test_missing_image_does_not_consume_draft(self):
         item = self.upload('a.gif', b'GIF89a').json()
         (b.ATTACH_DIR / (item['id']+'.bin')).unlink()
