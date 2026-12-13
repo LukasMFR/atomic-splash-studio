@@ -39,6 +39,17 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/settings').json()['settings']['thinking_budget'],3072)
         self.assertNotIn('api_key',backend.CONFIG_PATH.read_text())
 
+    def test_restored_endpoint_and_invalid_settings(self):
+        backend.CONFIG_PATH.write_text('{"api_url":"https://example.com/v1"}')
+        with patch.object(backend.httpx, 'AsyncClient') as client:
+            response = self.client.get('/api/models')
+            self.assertFalse(response.json()['connected'])
+            self.assertIn('no-store', response.headers['cache-control'])
+            client.assert_not_called()
+        for body in ({'settings':{'theme':[]}}, {'settings':{'temperature':1}, 'api_key':'bad\nkey'}):
+            self.assertEqual(self.client.put('/api/settings',json=body).status_code,422)
+        self.assertEqual(backend.read_config()['temperature'], .3)
+
     def test_csrf_origin(self):
         r=self.client.post('/api/chats',headers={'Origin':'https://evil.example'},json={'title':'x'})
         self.assertEqual(r.status_code,403)

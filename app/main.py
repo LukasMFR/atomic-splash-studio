@@ -70,7 +70,7 @@ def uid() -> str:
 def safe_url(value: str) -> str:
     parts = urlsplit(value.strip().rstrip("/"))
     if (parts.scheme != "http" or parts.hostname not in {"127.0.0.1", "localhost", "::1"}
-        or parts.username or parts.password or parts.query or parts.fragment or not parts.port):
+        or parts.username is not None or parts.password is not None or parts.query or parts.fragment or not parts.port):
         raise ValueError("Utilise uniquement une API HTTP locale (127.0.0.1 ou localhost).")
     path = parts.path.rstrip("/")
     if path and path != "/v1":
@@ -102,10 +102,19 @@ def read_config() -> dict:
     if CONFIG_PATH.exists():
         try:
             raw = json.loads(CONFIG_PATH.read_text("utf-8"))
-            cfg.update({k:v for k,v in raw.items() if k in cfg})
+            if isinstance(raw, dict):
+                cfg.update({k:v for k,v in raw.items() if k in cfg})
         except (ValueError, OSError):
             pass
     return cfg
+
+
+def local_endpoint() -> str:
+    # Config files can also come from manual edits or restored backups.
+    try:
+        return safe_url(str(read_config()['api_url']))
+    except ValueError as exc:
+        raise HTTPException(422, 'Adresse API invalide. Vérifie la connexion dans Système.') from exc
 
 
 def save_config(cfg: dict) -> None:
@@ -269,7 +278,13 @@ class LocalOnlyMiddleware(BaseHTTPMiddleware):
                 return JSONResponse({"detail": "Origine non autorisée."}, status_code=403)
             if request.headers.get("sec-fetch-site") == "cross-site":
                 return JSONResponse({"detail": "Requête externe refusée."}, status_code=403)
-        return await call_next(request)
+        response = await call_next(request)
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['X-Frame-Options'] = 'DENY'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        if request.url.path.startswith('/api/'):
+            response.headers['Cache-Control'] = 'private, no-store'
+        return response
 
 
 app = FastAPI(title="Atomic Splash Studio", docs_url=None, redoc_url=None)
@@ -335,10 +350,10 @@ def validate_settings(input_cfg: dict[str, Any], base: dict | None = None) -> di
             try: cfg[k] = safe_url(str(v))
             except ValueError as exc: raise HTTPException(422, str(exc)) from exc
         elif k == "effort":
-            if v not in LEVELS: raise HTTPException(422, "Niveau de réflexion invalide.")
+            if not isinstance(v, str) or v not in LEVELS: raise HTTPException(422, "Niveau de réflexion invalide.")
             cfg[k] = v
         elif k == "theme":
-            if v not in {"light","dark","system"}: raise HTTPException(422, "Thème invalide.")
+            if not isinstance(v, str) or v not in {"light","dark","system"}: raise HTTPException(422, "Thème invalide.")
             cfg[k] = v
         elif k == "stream":
             cfg[k] = bool(v)
@@ -350,21 +365,23 @@ def validate_settings(input_cfg: dict[str, Any], base: dict | None = None) -> di
 @app.put("/api/settings")
 async def update_settings(body: SettingsUpdate):
     cfg = validate_settings(body.settings)
+    if body.api_key is not None and not re.fullmatch(r"[ -~]{0,1024}", body.api_key):
+        raise HTTPException(422, "Clé API invalide ou trop longue.")
     save_config(cfg)
     persisted = None
     if body.api_key is not None:
-        if len(body.api_key) > 1024: raise HTTPException(422, "Clé API trop longue.")
         persisted = set_key(body.api_key.strip())
     return {"settings": cfg, "has_key": bool(get_key()), "persisted_key": persisted}
 
 
 async def upstream(method: str, path: str, payload: dict | None = None, timeout: float = 25.0) -> dict:
-    cfg = read_config()
+    base = local_endpoint()
     headers = {"Accept":"application/json"}
-    if get_key(): headers["Authorization"] = f"Bearer {get_key()}"
+    key = get_key()
+    if key: headers["Authorization"] = f"Bearer {key}"
     async with httpx.AsyncClient(trust_env=False, timeout=timeout) as client:
         try:
-            result = await client.request(method, cfg["api_url"] + path, headers=headers, json=payload)
+            result = await client.request(method, base + path, headers=headers, json=payload)
             result.raise_for_status()
             return result.json()
         except httpx.HTTPStatusError as exc:
@@ -372,17 +389,19 @@ async def upstream(method: str, path: str, payload: dict | None = None, timeout:
                 raise HTTPException(401, "Clé API refusée. Vérifie la clé dans Paramètres → Connexion.") from exc
             raise HTTPException(502, f"API locale : HTTP {exc.response.status_code}.") from exc
         except (httpx.RequestError, ValueError) as exc:
-            raise HTTPException(503, f"API locale indisponible sur {cfg['api_url']}. Vérifie le serveur Atomic Chat.") from exc
+            raise HTTPException(503, f"API locale indisponible sur {base}. Vérifie le serveur Atomic Chat.") from exc
 
 
 @app.get("/api/models")
 async def models():
     try:
         raw = await upstream("GET", "/models")
-        data = raw.get("data", []) if isinstance(raw, dict) else []
+        if not isinstance(raw, dict) or not isinstance(raw.get("data"), list):
+            raise HTTPException(502, "Réponse invalide de /models.")
+        data = raw["data"]
         return {"connected": True, "models": [
             {"id": m.get("id", ""), "owned_by": m.get("owned_by", "")}
-            for m in data if isinstance(m, dict) and m.get("id")
+            for m in data if isinstance(m, dict) and isinstance(m.get("id"), str) and m["id"]
         ], "api_url": read_config()["api_url"]}
     except HTTPException as exc:
         return {"connected": False, "models": [], "error": exc.detail, "api_url": read_config()["api_url"]}
@@ -777,6 +796,7 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
     if not user_content:raise HTTPException(422,'Le message est vide.')
     model=(req.model or chat['model'] or read_config()['default_model']).strip()
     if not model:raise HTTPException(422,'Sélectionne un modèle dans les paramètres.')
+    base = local_endpoint()
     opts=validate_settings(req.params)
     attached=[]
     with connect() as db:
@@ -852,7 +872,6 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
             for row in db.execute('SELECT id,name,is_image,extracted_text FROM attachments WHERE chat_id=? AND message_id IS NOT NULL',(chat_id,)):
                 allowed_files[row['id']]=dict(row)
     event=asyncio.Event();active[chat_id]=event
-    base=read_config()['api_url']
     headers={'Accept':'text/event-stream','Content-Type':'application/json'}
     key = get_key()
     if key:headers['Authorization']=f'Bearer {key}'
@@ -1099,7 +1118,7 @@ async def export_chat(chat_id: str, format: str = "md"):
 
 
 @app.get("/api/backup")
-async def backup():
+def backup():
     import tempfile
     with tempfile.NamedTemporaryFile(suffix=".sqlite3",delete=False) as temp:
         name=temp.name
@@ -1117,7 +1136,7 @@ async def backup():
 
 
 @app.get("/api/backup-full")
-async def backup_full():
+def backup_full():
     """Complete snapshot including private attachments; no API credential."""
     with tempfile.TemporaryDirectory() as work:
         snapshot=Path(work)/'studio.sqlite3'
@@ -1130,7 +1149,8 @@ async def backup_full():
         try:
             with zipfile.ZipFile(archive.name,'w',compression=zipfile.ZIP_DEFLATED) as z:
                 z.write(snapshot,'data/studio.sqlite3')
-                if CONFIG_PATH.exists():z.write(CONFIG_PATH,'data/config.json')
+                if CONFIG_PATH.is_file() and not CONFIG_PATH.is_symlink():
+                    z.writestr('data/config.json', json.dumps(read_config(), ensure_ascii=False, indent=2))
                 # Only UUID files. Never follow symlinks.
                 for file in ATTACH_DIR.glob('*.bin'):
                     if file.is_file() and not file.is_symlink() and re.fullmatch(r'[a-f0-9-]{36}\.bin',file.name):

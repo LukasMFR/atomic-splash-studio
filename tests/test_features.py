@@ -39,13 +39,16 @@ class FeatureTests(unittest.TestCase):
     def test_complete_backup_contains_attachments_without_credentials(self):
         import io, zipfile
         a=self.upload('notes.txt',b'hello private file').json()
+        b.CONFIG_PATH.write_text('{"api_key":"sk-atomic-test","temperature":0.6}')
         full=self.client.get('/api/backup-full')
         self.assertEqual(full.status_code,200)
         z=zipfile.ZipFile(io.BytesIO(full.content))
         self.assertIn('data/studio.sqlite3',z.namelist())
         self.assertIn('data/attachments/'+a['id']+'.bin',z.namelist())
         self.assertEqual(z.read('data/attachments/'+a['id']+'.bin'),b'hello private file')
-        self.assertNotIn(b'sk-atomic-',full.content)
+        config=json.loads(z.read('data/config.json'))
+        self.assertNotIn('api_key',config)
+        self.assertEqual(config['temperature'],0.6)
 
     def test_bad_files_and_isolation(self):
         self.assertEqual(self.upload('malware.exe',b'evil').status_code,422)
