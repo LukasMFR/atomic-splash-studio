@@ -187,7 +187,7 @@ def init_db() -> None:
           metrics_json TEXT NOT NULL DEFAULT '{}', params_json TEXT NOT NULL DEFAULT '{}',
           created_at TEXT NOT NULL, updated_at TEXT NOT NULL
         );
-        CREATE INDEX IF NOT EXISTS msg_chat_sort ON messages(chat_id, created_at, rowid);
+        CREATE INDEX IF NOT EXISTS msg_chat_sort ON messages(chat_id, created_at);
         CREATE TABLE IF NOT EXISTS attachments (
           id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
           message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
@@ -200,8 +200,7 @@ def init_db() -> None:
           id TEXT PRIMARY KEY, name TEXT NOT NULL, settings_json TEXT NOT NULL,
           created_at TEXT NOT NULL
         );
-        """.replace("CREATE INDEX IF NOT EXISTS msg_chat_sort ON messages(chat_id, created_at, rowid);",
-                      "CREATE INDEX IF NOT EXISTS msg_chat_sort ON messages(chat_id, created_at);"))
+        """)
         # Interrupted streams after an application crash are still visible.
         # Forward-only schema upgrade: existing conversations must survive.
         columns = {row[1] for row in db.execute("PRAGMA table_info(messages)")}
@@ -393,11 +392,19 @@ def attachment_public(row: sqlite3.Row | dict) -> dict:
     return {k: row[k] for k in ('id','chat_id','message_id','name','mime','size','sha256','is_image','created_at')}
 
 
-def attachments_for_chat(chat_id: str) -> dict[str,list[dict]]:
+def attachments_for_chat(chat_id: str, message_ids: list[str] | None = None) -> dict[str,list[dict]]:
     grouped: dict[str,list[dict]] = {}
+    sql = ("SELECT id,chat_id,message_id,name,mime,size,sha256,is_image,created_at "
+           "FROM attachments WHERE chat_id=?")
+    params = [chat_id]
+    if message_ids is not None:
+        sql += " AND (message_id IS NULL OR message_id IN (" + ",".join("?" for _ in message_ids) + "))"
+        params.extend(message_ids)
+    else:
+        sql += " AND message_id IS NOT NULL"
     with connect() as db:
-        for row in db.execute("SELECT * FROM attachments WHERE chat_id=? AND message_id IS NOT NULL ORDER BY created_at,id", (chat_id,)):
-            grouped.setdefault(row['message_id'],[]).append(attachment_public(row))
+        for row in db.execute(sql + " ORDER BY created_at,rowid", params):
+            grouped.setdefault(row['message_id'] or '',[]).append(attachment_public(row))
     return grouped
 
 
@@ -458,7 +465,7 @@ async def download_attachment(chat_id: str, attachment_id: str):
         row=db.execute('SELECT * FROM attachments WHERE chat_id=? AND id=?',(chat_id,attachment_id)).fetchone()
     if not row:raise HTTPException(404,'Pièce jointe introuvable.')
     file=ATTACH_DIR/(attachment_id+'.bin')
-    if not file.is_file():raise HTTPException(404,'Fichier supprimé du disque.')
+    if file.is_symlink() or not file.is_file():raise HTTPException(404,'Fichier supprimé du disque.')
     return FileResponse(file,media_type=row['mime'],filename=row['name'],content_disposition_type='attachment',headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
 
 
@@ -510,17 +517,17 @@ async def get_chat(chat_id: str, before: str = "", limit: int = 100):
         params: list[Any] = [chat_id]
         sql = "SELECT * FROM messages WHERE chat_id=?"
         if before:
-            sql += " AND created_at < (SELECT created_at FROM messages WHERE id=? AND chat_id=?)"
+            sql += " AND (created_at,rowid) < (SELECT created_at,rowid FROM messages WHERE id=? AND chat_id=?)"
             params.extend((before,chat_id))
-        sql += " ORDER BY created_at DESC LIMIT ?"
+        sql += " ORDER BY created_at DESC,rowid DESC LIMIT ?"
         params.append(limit + 1)
         rows = db.execute(sql, params).fetchall()
     more = len(rows)>limit
     rows = rows[:limit]
-    linked=attachments_for_chat(chat_id)
+    linked=attachments_for_chat(chat_id, [r["id"] for r in rows])
     messages=[row_msg(r) for r in reversed(rows)]
     for m in messages:m["attachments"]=linked.get(m["id"],[])
-    return {"chat":chat,"messages":messages,"has_more":more}
+    return {"chat":chat,"messages":messages,"has_more":more,"pending_attachments":linked.get("",[])}
 
 
 class ChatPatch(BaseModel):
@@ -731,16 +738,29 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
             attached.append(dict(row))
         if len(set(req.attachment_ids))!=len(req.attachment_ids):
             raise HTTPException(422,'Pièce jointe répétée.')
-        history_rows=db.execute("SELECT id,role,content FROM messages WHERE chat_id=? AND status != 'error' ORDER BY created_at,id",(chat_id,)).fetchall()
+        image_parts=[]
+        if req.send_images:
+            for item in attached:
+                if not item['is_image']:
+                    continue
+                path = ATTACH_DIR / (item['id'] + '.bin')
+                try:
+                    if path.is_symlink() or not path.is_file():
+                        raise FileNotFoundError
+                    blob = path.read_bytes()
+                except OSError as exc:
+                    raise HTTPException(409, 'Image indisponible. Retire-la puis ajoute-la de nouveau.') from exc
+                image_parts.append({'type':'image_url','image_url':{'url':f"data:{item['mime']};base64,{base64.b64encode(blob).decode('ascii')}"}})
+        history_rows=db.execute("SELECT id,role,content FROM messages WHERE chat_id=? AND status != 'error' ORDER BY created_at DESC,rowid DESC LIMIT 60",(chat_id,)).fetchall()
         # Tool execution is local to this turn. Previous completed answers are
         # included in history; tool transcripts remain stored as metadata.
         # A follow-up still knows which documents were attached earlier and
         # can ask read_attachment for the complete extract when tools are on.
         previous_attachments={}
-        for a in db.execute('SELECT message_id,id,name,is_image,extracted_text FROM attachments WHERE chat_id=? AND message_id IS NOT NULL',(chat_id,)):
+        for a in db.execute('SELECT message_id,id,name,is_image,substr(extracted_text,1,2500) AS extracted_text FROM attachments WHERE chat_id=? AND message_id IS NOT NULL',(chat_id,)):
             previous_attachments.setdefault(a['message_id'],[]).append(a)
         history=[]
-        for r in history_rows[-60:]:
+        for r in reversed(history_rows):
             if not r['content'].strip():continue
             body=r['content']
             refs=previous_attachments.get(r['id'],[])
@@ -762,14 +782,11 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
             db.execute('UPDATE chats SET title=?,model=?,updated_at=? WHERE id=?',(title,model,now(),chat_id))
         else:db.execute('UPDATE chats SET model=?,updated_at=? WHERE id=?',(model,now(),chat_id))
     # Bound attachment text, explicitly mark it as untrusted user material.
-    file_summary=[]; image_parts=[]
+    file_summary=[]
     for item in attached:
         if item['is_image']:
             if not req.send_images:
                 file_summary.append(f"[Image jointe : {item['name']}. Non analysable en mode texte. Active Vision si ton modèle est multimodal.]")
-            else:
-                blob=(ATTACH_DIR/(item['id']+'.bin')).read_bytes()
-                image_parts.append({'type':'image_url','image_url':{'url':f"data:{item['mime']};base64,{base64.b64encode(blob).decode('ascii')}"}})
         else:
             file_summary.append(f"[Document joint : {item['name']} | ID : {item['id']} | {item['size']} octets]\n"
                                 f"<document_text>\n{item['extracted_text'][:ext.MAX_FILE_CONTEXT]}\n</document_text>")
@@ -782,9 +799,10 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
     allowed_files={row['id']:row for row in attached}
     # Include previously uploaded files in the tool's strict chat scope, but
     # never allow reading arbitrary filesystem paths.
-    with connect() as db:
-        for row in db.execute('SELECT * FROM attachments WHERE chat_id=?',(chat_id,)):
-            allowed_files[row['id']]=dict(row)
+    if req.tools_enabled:
+        with connect() as db:
+            for row in db.execute('SELECT id,name,is_image,extracted_text FROM attachments WHERE chat_id=? AND message_id IS NOT NULL',(chat_id,)):
+                allowed_files[row['id']]=dict(row)
     event=asyncio.Event();active[chat_id]=event
     base=read_config()['api_url']
     headers={'Accept':'text/event-stream','Content-Type':'application/json'}
@@ -1027,7 +1045,7 @@ async def render(body: MarkdownRequest):
 async def export_chat(chat_id: str, format: str = "md"):
     chat = get_chat_or_404(chat_id)
     with connect() as db:
-        rows=db.execute("SELECT * FROM messages WHERE chat_id=? ORDER BY created_at,id",(chat_id,)).fetchall()
+        rows=db.execute("SELECT * FROM messages WHERE chat_id=? ORDER BY created_at,rowid",(chat_id,)).fetchall()
     msgs=[row_msg(r,False) for r in rows]
     linked=attachments_for_chat(chat_id)
     for m in msgs:m["attachments"]=linked.get(m["id"],[])

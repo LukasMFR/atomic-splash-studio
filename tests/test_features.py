@@ -169,6 +169,46 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(result['readme_file'], 'README.md')
         self.assertTrue(result['readme_url'].endswith('/README.md'))
 
+    def generate_with(self, handler, **options):
+        real = httpx.AsyncClient
+        def client(**kwargs):
+            return real(transport=httpx.MockTransport(handler), **kwargs)
+        with patch.object(b, 'get_key', return_value='mock-key'), patch.object(b.httpx, 'AsyncClient', client):
+            return self.client.post(f'/api/chats/{self.chat}/generate', json={'content':'Question', **options})
+
+    def test_pending_files_are_visible_but_not_available_to_tools(self):
+        item = self.upload().json()
+        url = f'/api/chats/{self.chat}'
+        self.assertEqual(self.client.get(url).json()['pending_attachments'][0]['id'], item['id'])
+        requests = []
+        def handler(req):
+            requests.append(json.loads(req.content))
+            return httpx.Response(200, content=b'data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n')
+        with patch.object(b, 'now', return_value='2026-01-01T00:00:00Z'):
+            self.generate_with(handler)
+            self.generate_with(handler)
+        self.assertNotIn('read_attachment', str(requests[0]['tools']))
+        self.assertEqual([m['role'] for m in requests[1]['messages']], ['user','assistant','user'])
+        page = self.client.get(url+'?limit=1').json()
+        ids = []
+        while True:
+            ids.append(page['messages'][0]['id'])
+            if not page['has_more']:
+                break
+            page = self.client.get(url+'?limit=1&before='+ids[-1]).json()
+        exported = self.client.get(url+'/export?format=json').json()['messages']
+        self.assertEqual(len(ids), 4)
+        self.assertEqual(ids[::-1], [m['id'] for m in exported])
+
+    def test_missing_image_does_not_consume_draft(self):
+        item = self.upload('a.gif', b'GIF89a').json()
+        (b.ATTACH_DIR / (item['id']+'.bin')).unlink()
+        response = self.generate_with(None, attachment_ids=[item['id']], send_images=True)
+        self.assertEqual(response.status_code, 409)
+        data = self.client.get(f'/api/chats/{self.chat}').json()
+        self.assertEqual(data['messages'], [])
+        self.assertEqual(len(data['pending_attachments']), 1)
+
     def test_pdf_extract(self):
         import pypdf
         writer=pypdf.PdfWriter();writer.add_blank_page(width=250,height=200)
