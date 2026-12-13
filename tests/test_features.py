@@ -67,6 +67,46 @@ class FeatureTests(unittest.TestCase):
         for url in ['http://127.0.0.1/','https://127.0.0.1/','https://localhost/a','file:///etc/passwd','https://10.0.0.1/a']:
             with self.assertRaises(ValueError):e._check_public_https(url)
 
+    def test_web_prefetch_uses_direct_urls_and_followup_context(self):
+        target = 'https://github.com/LukasMFR/atomic-splash-studio'
+        self.assertEqual(e.prefetch_for_prompt('Vas voir ce dépôt : '+target),
+                         ('read_webpage', {'url': target}))
+        self.assertEqual(e.prefetch_for_prompt('Cherche bien partout !!!',
+                    [{'role':'user','content':'Ouvre '+target}]),
+                    ('read_webpage', {'url': target}))
+        name, args = e.prefetch_for_prompt('Cherche sur le web les spécifications de Python 3.12')
+        self.assertEqual(name, 'web_search')
+        self.assertIn('Python 3.12',args['query'])
+        self.assertNotIn('Cherche sur le web',args['query'])
+
+    def test_github_repo_api_response_without_search_index(self):
+        target = 'https://github.com/LukasMFR/atomic-splash-studio'
+        calls = []
+        def handler(req):
+            calls.append(str(req.url))
+            if req.url.path.endswith('/contents'):
+                return httpx.Response(200,json=[{'name':'app','type':'dir'},
+                                                {'name':'README.md','type':'file'}])
+            if req.url.path.endswith('/readme'):
+                return httpx.Response(200,text='# Atomic Splash Studio',
+                                      headers={'content-type':'text/plain; charset=utf-8'})
+            return httpx.Response(200,json={'full_name':'LukasMFR/atomic-splash-studio',
+                                            'html_url':target,'description':'Local AI workbench',
+                                            'visibility':'public','default_branch':'main',
+                                            'language':'Python','updated_at':'2026-12-13T00:00:00Z'})
+        real=httpx.Client
+        mock_transport=httpx.MockTransport(handler)
+        def make(*args,**kwargs):
+            kwargs['transport']=mock_transport
+            return real(*args,**kwargs)
+        with patch.object(e, '_check_public_https',side_effect=lambda url:url), \
+             patch.object(e.httpx,'Client',side_effect=make):
+            data=e.read_webpage(target)
+        self.assertEqual(data['name'],'LukasMFR/atomic-splash-studio')
+        self.assertEqual(data['readme'],'# Atomic Splash Studio')
+        self.assertEqual(data['files'][0]['name'],'app')
+        self.assertEqual(len(calls),3)
+
     def test_pdf_extract(self):
         import pypdf
         writer=pypdf.PdfWriter();writer.add_blank_page(width=250,height=200)
@@ -118,6 +158,41 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(chat['messages'][1]['tool_events'][0]['name'],'calculator')
         self.assertEqual(chat['messages'][1]['tool_events'][0]['result']['data']['result'],'4')
         self.assertEqual(self.client.delete(f'/api/chats/{self.chat}/attachments/{attachment["id"]}').status_code,409)
+
+    def test_direct_url_prefetch_reaches_model_and_followup(self):
+        target = 'https://github.com/LukasMFR/atomic-splash-studio'
+        seen = []
+        def handler(req):
+            body = json.loads(req.content)
+            seen.append(body)
+            self.assertTrue(any('github_repository' in str(m) for m in body['messages']))
+            stream = b'data: ' + json.dumps({'choices':[{'delta':{'content':'Repo summary.'},
+                                                         'finish_reason':'stop'}]}).encode() + b'\n\ndata: [DONE]\n\n'
+            return httpx.Response(200,content=stream)
+        real = httpx.AsyncClient
+        transport = httpx.MockTransport(handler)
+        def make(*a, **kw):
+            kw['transport'] = transport
+            return real(*a, **kw)
+        def reader(url):
+            self.assertEqual(url,target)
+            return {'type':'github_repository','name':'LukasMFR/atomic-splash-studio',
+                    'url':target,'description':'Local AI workbench'}
+        with patch.object(e,'read_webpage',side_effect=reader) as fetch, \
+             patch.object(b,'get_key',return_value=''), \
+             patch.object(b.httpx,'AsyncClient',side_effect=make):
+            response = self.client.post(f'/api/chats/{self.chat}/generate',
+                json={'content':'Vas sur le web et dis moi y a quoi ici ? '+target,
+                      'web_enabled':True,'tools_enabled':False})
+            response2 = self.client.post(f'/api/chats/{self.chat}/generate',
+                json={'content':'Cherche bien partout !!!',
+                      'web_enabled':True,'tools_enabled':False})
+        self.assertEqual(fetch.call_count,2)
+        for response in (response,response2):
+            events=[json.loads(line) for line in response.text.splitlines() if line.strip()]
+            self.assertEqual(events[1]['data']['name'],'read_webpage')
+            self.assertEqual(events[-1]['data']['status'],'done')
+        self.assertEqual(len(seen),2)
 
     def test_search_opt_in_prefetch(self):
         def search(q,max_results=5):return {'query':q,'results':[{'title':'Source','url':'https://example.com','snippet':'Useful article'}],'count':1}
