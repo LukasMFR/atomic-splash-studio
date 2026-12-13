@@ -292,6 +292,28 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(chat['messages'][1]['tool_events'][0]['result']['data']['result'],'4')
         self.assertEqual(self.client.delete(f'/api/chats/{self.chat}/attachments/{attachment["id"]}').status_code,409)
 
+    def test_file_tool_reads_only_sent_files_and_prefetch_ignores_file_urls(self):
+        sent = self.upload('a.txt', b'https://example.com/from-file').json()
+        pending = self.upload('b.txt', b'private draft').json()
+        def answer(req):
+            return httpx.Response(200, json={'choices':[{'message':{'content':'OK'}}]})
+        self.generate_with(answer, attachment_ids=[sent['id']])
+        def handler(req):
+            if json.loads(req.content)['messages'][-1]['role']=='tool':
+                return answer(req)
+            calls = [{'index':i, 'function':{'name':'read_attachment',
+                     'arguments':json.dumps({'attachment_id':item['id']})}}
+                     for i,item in enumerate((sent,pending))]
+            return httpx.Response(200, json={'choices':[{'delta':{'tool_calls':calls}}]})
+        with patch.object(e,'web_search',return_value={'results':[]}) as search, patch.object(e,'read_webpage') as read:
+            response = self.generate_with(handler, content='Cherche encore', web_enabled=True)
+        search.assert_called_once()
+        read.assert_not_called()
+        self.assertNotIn('private draft', response.text)
+        events = json.loads(response.text.splitlines()[-1])['data']['tool_events']
+        self.assertEqual(events[1]['result']['data']['text'], 'https://example.com/from-file')
+        self.assertFalse(events[2]['result']['ok'])
+
     def test_direct_url_prefetch_reaches_model_and_followup(self):
         target = 'https://github.com/LukasMFR/atomic-splash-studio'
         seen = []
@@ -483,6 +505,7 @@ Compare MLX and llama.cpp."""
         events=[json.loads(line) for line in r.text.splitlines() if line.strip()]
         self.assertEqual(len(calls),3)
         self.assertEqual(events[-1]['data']['status'],'error')
+        self.assertEqual(events[-1]['data']['metrics']['tool_calls'],0)
         self.assertIn('contin',events[-1]['data']['error'])
         self.assertEqual(events[-1]['data']['html'],'')
         self.assertIn('error',[x['type'] for x in events])

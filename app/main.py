@@ -828,8 +828,16 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
         # A follow-up still knows which documents were attached earlier and
         # can ask read_attachment for the complete extract when tools are on.
         previous_attachments={}
-        for a in db.execute('SELECT message_id,id,name,is_image,substr(extracted_text,1,2500) AS extracted_text FROM attachments WHERE chat_id=? AND message_id IS NOT NULL',(chat_id,)):
-            previous_attachments.setdefault(a['message_id'],[]).append(a)
+        recent_ids = [r['id'] for r in history_rows if r['role']=='user']
+        if recent_ids:
+            placeholders = ','.join('?' for _ in recent_ids)
+            sql = ("SELECT message_id,id,name,is_image,substr(extracted_text,1,2500) AS extracted_text "
+                   f"FROM attachments WHERE chat_id=? AND message_id IN ({placeholders})")
+            for a in db.execute(sql, [chat_id, *recent_ids]):
+                previous_attachments.setdefault(a['message_id'],[]).append(a)
+        has_files = bool(attached) or db.execute(
+            "SELECT 1 FROM attachments WHERE chat_id=? AND message_id IS NOT NULL LIMIT 1",
+            (chat_id,)).fetchone() is not None
         history=[]
         for r in reversed(history_rows):
             if not r['content'].strip():continue
@@ -867,18 +875,20 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
         history.append({'role':'user','content':[{'type':'text','text':sent_content}]+image_parts})
     else:history.append({'role':'user','content':sent_content})
     payload=prepare_payload(opts,model,history)
-    allowed_files={row['id']:row for row in attached}
-    # Include previously uploaded files in the tool's strict chat scope, but
-    # never allow reading arbitrary filesystem paths.
-    if req.tools_enabled:
+
+    def read_attachment(attachment_id: str) -> dict | None:
         with connect() as db:
-            for row in db.execute('SELECT id,name,is_image,extracted_text FROM attachments WHERE chat_id=? AND message_id IS NOT NULL',(chat_id,)):
-                allowed_files[row['id']]=dict(row)
+            row = db.execute(
+                "SELECT name,is_image,extracted_text FROM attachments "
+                "WHERE id=? AND chat_id=? AND message_id IS NOT NULL",
+                (attachment_id, chat_id)).fetchone()
+        return dict(row) if row else None
+
     event=asyncio.Event();active[chat_id]=event
     headers={'Accept':'text/event-stream','Content-Type':'application/json'}
     key = get_key()
     if key:headers['Authorization']=f'Bearer {key}'
-    available_tools=ext.tool_catalog(web=req.web_enabled,files=bool(allowed_files)) if req.tools_enabled else []
+    available_tools=ext.tool_catalog(web=req.web_enabled,files=has_files) if req.tools_enabled else []
 
     async def iterator() -> AsyncIterator[bytes]:
         start=time.monotonic();first=None;first_answer=None;finish=None
@@ -890,10 +900,10 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
             # "Web" is opt-in. Prefetch means a search happens even when a small
             # local model fails to emit structured tool calls.
             if req.web_enabled:
-                prefetch_name, prefetch_args = ext.prefetch_for_prompt(user_content, history[:-1])
+                prefetch_name, prefetch_args = ext.prefetch_for_prompt(user_content, [dict(r) for r in reversed(history_rows)])
                 lookup={'id':uid(),'name':prefetch_name,'arguments':prefetch_args,'status':'running'}
                 yield nd('tool_start',lookup)
-                result=await ext.execute_tool(prefetch_name,json.dumps(prefetch_args),web=True,attachments=allowed_files)
+                result=await ext.execute_tool(prefetch_name,json.dumps(prefetch_args),web=True,read_attachment=read_attachment)
                 lookup={**lookup,'status':'done' if result['ok'] else 'error','result':result}
                 tool_events.append(lookup)
                 yield nd('tool_result',lookup)
@@ -1041,7 +1051,7 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
                             item={'id':c['id'],'name':call_name,'arguments':args_preview,'status':'running'}
                             yield nd('tool_start',item)
                             allowed={f['function']['name'] for f in available_tools}
-                            result=await ext.execute_tool(call_name,raw_args,web=req.web_enabled,attachments=allowed_files) if call_name in allowed else {'ok':False,'error':'Outil non autorisé.'}
+                            result=await ext.execute_tool(call_name,raw_args,web=req.web_enabled,read_attachment=read_attachment) if call_name in allowed else {'ok':False,'error':'Outil non autorisé.'}
                             item={**item,'status':'done' if result['ok'] else 'error','result':result}
                             tool_events.append(item)
                             yield nd('tool_result',item)
@@ -1074,7 +1084,7 @@ async def generate(chat_id: str, req: MsgRequest, request: Request):
             metrics={'elapsed_seconds':elapsed,'ttft_seconds':round(first-start,3) if first is not None else None,
                      'first_answer_seconds':round(first_answer-start,3) if first_answer is not None else None,
                      'completion_tokens':tokens,'prompt_tokens':usage.get('prompt_tokens'),
-                     'timings':timings,'tool_calls':total_calls,
+                     'timings':timings,'tool_calls':len(tool_events),
                      'reasoning_tokens':(usage.get('completion_tokens_details') or {}).get('reasoning_tokens') if isinstance(usage.get('completion_tokens_details'),dict) else None,
                      'approx_total_tokens':approx,'tokens_per_second':actual_speed,
                      'estimated_tokens_per_second':round(approx/max(elapsed,.001),2),'chunks':chunks,
