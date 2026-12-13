@@ -53,10 +53,6 @@ KEY_ACCOUNT = "local-atomic-chat"
 ALLOWED_ORIGINS = {"http://127.0.0.1:8765", "http://localhost:8765"}
 # Additional origins only when explicitly using a secure reverse proxy.
 ALLOWED_ORIGINS.update(x.strip() for x in os.environ.get("SPLASH_STUDIO_ALLOWED_ORIGINS", "").split(",") if x.strip())
-DATA.mkdir(parents=True, exist_ok=True)
-with contextlib.suppress(OSError): DATA.chmod(0o700)
-ATTACH_DIR.mkdir(parents=True, exist_ok=True)
-with contextlib.suppress(OSError): ATTACH_DIR.chmod(0o700)
 
 
 def now() -> str:
@@ -176,6 +172,10 @@ def connect():
 
 
 def init_db() -> None:
+    DATA.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(OSError): DATA.chmod(0o700)
+    ATTACH_DIR.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(OSError): ATTACH_DIR.chmod(0o700)
     with connect() as db:
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA synchronous=NORMAL")
@@ -218,7 +218,10 @@ def init_db() -> None:
         db.execute("UPDATE messages SET status='interrupted' WHERE status='streaming'")
 
 
-init_db()
+@contextlib.asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
 
 
 def row_chat(row: sqlite3.Row) -> dict:
@@ -287,7 +290,7 @@ class LocalOnlyMiddleware(BaseHTTPMiddleware):
         return response
 
 
-app = FastAPI(title="Atomic Splash Studio", docs_url=None, redoc_url=None)
+app = FastAPI(title="Atomic Splash Studio", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(LocalOnlyMiddleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
@@ -1203,6 +1206,8 @@ async def import_cli():
             if not run.is_dir() or not (run / "metrics.json").exists():continue
             try:
                 metrics=json.loads((run/"metrics.json").read_text("utf-8"))
+                if not isinstance(metrics, dict):continue
+                if not isinstance(metrics.get('finish_reason'), (str, type(None))):continue
                 answer=(run/"answer.md").read_text("utf-8") if (run/"answer.md").exists() else ""
                 thinking=(run/"reasoning.txt").read_text("utf-8") if (run/"reasoning.txt").exists() else ""
                 prompt=(run/"prompt.txt").read_text("utf-8") if (run/"prompt.txt").exists() else ""

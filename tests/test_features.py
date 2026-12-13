@@ -15,10 +15,8 @@ class FeatureTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
         folder=Path(tmp.name)
-        mock=patch.multiple(b,DATA=folder,DB_PATH=folder/'store.sqlite3',CONFIG_PATH=folder/'settings.json',ATTACH_DIR=folder/'attachments')
+        mock=patch.multiple(b,keyring=None,DATA=folder,DB_PATH=folder/'store.sqlite3',CONFIG_PATH=folder/'settings.json',ATTACH_DIR=folder/'attachments')
         mock.start();self.addCleanup(mock.stop)
-        b.ATTACH_DIR.mkdir()
-        b.init_db()
         self.client=TestClient(b.app,base_url='http://127.0.0.1:8765');self.client.__enter__();self.addCleanup(self.client.__exit__,None,None,None)
         self.chat=self.client.post('/api/chats',json={'model':'qwen4-splash'}).json()['id']
 

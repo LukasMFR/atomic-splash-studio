@@ -17,9 +17,9 @@ class StudioTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.db=Path(self.temp.name)
-        patcher=patch.multiple(backend, DATA=self.db, DB_PATH=self.db/'test.sqlite3', CONFIG_PATH=self.db/'config.json')
+        patcher=patch.multiple(backend, DATA=self.db, ROOT=self.db/'studio', keyring=None,
+                               ATTACH_DIR=self.db/'attachments', DB_PATH=self.db/'test.sqlite3', CONFIG_PATH=self.db/'config.json')
         patcher.start();self.addCleanup(patcher.stop)
-        backend.init_db()
         self.client=TestClient(backend.app,base_url="http://127.0.0.1:8765")
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None,None,None)
@@ -138,12 +138,17 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(loaded['chat']['title'],'Explain padding oracle.')
 
     def test_import_idempotence(self):
-        root=backend.ROOT
-        # Import endpoint is limited to known source paths; this test asserts
-        # no crash in the normal empty/imported environment.
-        r=self.client.post('/api/import-cli')
-        self.assertEqual(r.status_code,200)
-        self.assertIn('imported',r.json())
+        folder = self.db/'resultats_splash'
+        run = folder/'example'
+        run.mkdir(parents=True)
+        (run/'metrics.json').write_text('{"model":"demo"}')
+        (run/'answer.md').write_text('Imported message')
+        malformed = folder/'broken'
+        malformed.mkdir()
+        (malformed/'metrics.json').write_text('[]')
+        self.assertEqual(self.client.post('/api/import-cli').json()['imported'], 1)
+        self.assertEqual(self.client.post('/api/import-cli').json()['imported'], 0)
+        self.assertEqual((run/'answer.md').read_text(), 'Imported message')
 
 
 if __name__=='__main__':unittest.main()
