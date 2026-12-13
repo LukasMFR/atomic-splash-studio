@@ -7,7 +7,7 @@
   <meta name="description" content="Atelier local de conversations, raisonnement et benchmarks pour Atomic Chat et Splash." />
   <title>Atomic Splash Studio — local inference workspace</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/app.css?v=1.0.1" />
+  <link rel="stylesheet" href="/app.css?v=1.1.0" />
   <link rel="stylesheet" href="/assets/prism/prism-tomorrow.min.css" />
   <script>try{document.documentElement.dataset.theme=localStorage.getItem('splash-studio-theme-choice-v2')||'system'}catch{document.documentElement.dataset.theme='system'}</script>
   <script src="/assets/prism/prism-core.min.js" defer></script>
@@ -20,7 +20,7 @@
   <script src="/assets/prism/prism-bash.min.js" defer></script>
   <script src="/assets/prism/prism-json.min.js" defer></script>
   <script src="/assets/prism/prism-sql.min.js" defer></script>
-  <script type="module" src="/app.js?v=1.0.1"></script>
+  <script type="module" src="/app.js?v=1.1.0"></script>
 </head>
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -66,7 +66,7 @@
       <nav class="chat-list" id="chatList" aria-label="Historique des conversations"><div class="list-empty">Aucune conversation pour le moment.</div></nav>
       <div class="sidebar-bottom">
         <div class="engine-mini"><span id="sidebarDot" class="status-dot"></span><div class="engine-mini-text"><strong id="sidebarEngine">API locale</strong><small id="sidebarEngineStatus">Connexion en cours…</small></div><button id="checkConnection" class="icon-btn tiny" aria-label="Vérifier la connexion" title="Vérifier la connexion"><svg><use href="#ic-refresh"/></svg></button></div>
-        <div class="side-footer"><span>100 % local · 1.0</span><button id="themeSidebar" class="icon-btn tiny" aria-label="Changer de thème" title="Changer de thème"><svg><use href="#ic-moon"/></svg></button></div>
+        <div class="side-footer"><span>Local-first · 1.1</span><button id="themeSidebar" class="icon-btn tiny" aria-label="Changer de thème" title="Changer de thème"><svg><use href="#ic-moon"/></svg></button></div>
       </div>
     </aside>
 
@@ -86,12 +86,12 @@
       <main class="transcript" id="transcript" aria-label="Messages"><div class="transcript-inner" id="messages">
         <div class="welcome" id="welcome"><div class="welcome-sigil" aria-hidden="true"><span></span><i></i></div><h1>Ton espace d’expérimentation.</h1><p>Un atelier pour interroger Qwen4, explorer son raisonnement et garder des traces précises de chaque génération.</p><div class="welcome-prompts"><button data-template="python">Développer un programme Python <svg><use href="#ic-chevron"/></svg></button><button data-template="security">Tester un défi de cybersécurité <svg><use href="#ic-chevron"/></svg></button><button data-template="benchmark">Mesurer une réponse longue <svg><use href="#ic-chevron"/></svg></button></div></div>
       </div></main>
-      <div class="composer-area"><div class="composer-box"><form id="composeForm"><label class="sr-only" for="prompt">Écrire un message au modèle</label><textarea id="prompt" name="prompt" rows="2" placeholder="Écris un message ou colle un prompt complexe…" spellcheck="true" autocapitalize="sentences"></textarea><div class="composer-bottom"><div class="composer-tools"><button id="attachFile" class="icon-btn" type="button" title="Insérer un fichier texte dans le prompt" aria-label="Insérer un fichier texte dans le prompt"><svg><use href="#ic-file"/></svg></button><input id="fileInput" class="sr-only" type="file" aria-label="Choisir un fichier texte" accept=".txt,.md,.py,.json,.js,.ts,.log,.csv,.yml,.yaml"/><span id="composerInfo" class="composer-hint">Entrée pour envoyer · Maj + Entrée pour une ligne</span></div><div class="compose-actions"><span id="characterCount" class="character-count">0</span><button id="stopButton" type="button" class="button stop hidden"><svg><use href="#ic-square"/></svg> Arrêter</button><button id="sendButton" type="submit" class="button send" aria-label="Envoyer le message" title="Envoyer le message"><svg><use href="#ic-arrow"/></svg></button></div></div></form></div><div class="composer-footnote">Le modèle s'exécute localement. Les réponses peuvent contenir des erreurs.</div></div>
+      <div class="composer-area"><div class="composer-box"><form id="composeForm"><div id="attachmentTray" class="attachment-tray hidden" aria-live="polite"></div><label class="sr-only" for="prompt">Écrire un message au modèle</label><textarea id="prompt" name="prompt" rows="2" placeholder="Écris un message ou colle un prompt complexe…" spellcheck="true" autocapitalize="sentences"></textarea><div class="composer-bottom"><div class="composer-tools"><button id="attachFile" class="icon-btn" type="button" title="Joindre un fichier (texte, code, PDF, DOCX ou image)" aria-label="Joindre un fichier"><svg><use href="#ic-file"/></svg></button><input id="fileInput" class="sr-only" type="file" multiple aria-label="Joindre des documents" accept=".txt,.md,.markdown,.py,.json,.js,.ts,.tsx,.log,.csv,.yml,.yaml,.pdf,.docx,.png,.jpg,.jpeg,.webp,.gif,.sql,.html,.css,.sh,.xml,.toml"/><label class="mode-pill" title="Recherche via un service externe ; les requêtes quittent ton Mac."><input type="checkbox" id="webEnabled"/><span>Web</span></label><label class="mode-pill" title="Autoriser des fonctions locales limitées : calcul, date, fichiers joints et, si activé, recherche web."><input type="checkbox" id="toolsEnabled" checked/><span>Outils</span></label><label class="mode-pill" title="À activer seulement avec un modèle multimodal capable de recevoir des images."><input type="checkbox" id="visionEnabled"/><span>Vision</span></label><span id="composerInfo" class="composer-hint">Entrée pour envoyer · Maj + Entrée pour une ligne</span></div><div class="compose-actions"><span id="characterCount" class="character-count">0</span><button id="stopButton" type="button" class="button stop hidden"><svg><use href="#ic-square"/></svg> Arrêter</button><button id="sendButton" type="submit" class="button send" aria-label="Envoyer le message" title="Envoyer le message"><svg><use href="#ic-arrow"/></svg></button></div></div></form></div><div class="composer-footnote">Le modèle s'exécute localement. Les réponses peuvent contenir des erreurs.</div></div>
     </section>
 
     <aside id="inspector" class="inspector" aria-label="Paramètres et statistiques">
       <div class="inspector-head"><div><strong>Inspecteur</strong><small>Exécution locale</small></div><button id="closeInspector" class="icon-btn inspector-close" aria-label="Fermer l'inspecteur"><svg><use href="#ic-x"/></svg></button></div>
-      <div class="inspector-tabs" role="tablist" aria-label="Panneaux"><button class="inspector-tab active" role="tab" aria-controls="panelRun" aria-selected="true" data-panel="run">Exécution</button><button class="inspector-tab" role="tab" aria-controls="panelParams" aria-selected="false" data-panel="params">Réglages</button><button class="inspector-tab" role="tab" aria-controls="panelSystem" aria-selected="false" data-panel="system">Système</button></div>
+      <div class="inspector-tabs" role="tablist" aria-label="Panneaux"><button class="inspector-tab active" role="tab" aria-controls="panelRun" aria-selected="true" data-panel="run">Exécution</button><button class="inspector-tab" role="tab" aria-controls="panelTools" aria-selected="false" data-panel="tools">Outils</button><button class="inspector-tab" role="tab" aria-controls="panelParams" aria-selected="false" data-panel="params">Réglages</button><button class="inspector-tab" role="tab" aria-controls="panelSystem" aria-selected="false" data-panel="system">Système</button></div>
       <div class="inspector-scroll">
         <section id="panelRun" class="inspector-panel" role="tabpanel">
           <div class="section-top"><h2>Dernière génération</h2><span id="lastRunState" class="mini-label">Aucune</span></div>
@@ -100,6 +100,16 @@
           <div class="section-top compact"><h2>État</h2></div><dl class="run-facts"><div><dt>Modèle</dt><dd id="metricModel">—</dd></div><div><dt>Motif d'arrêt</dt><dd id="metricFinish">—</dd></div><div><dt>Réponse</dt><dd id="metricAnswer">—</dd></div></dl>
           <p class="inspector-note">Les estimations sont indiquées comme telles. L'API peut ignorer les paramètres spécifiques à Splash lorsqu'elle passe par le proxy Atomic Chat.</p>
           <div class="section-top compact"><h2>Actions</h2></div><div class="stack"><button id="exportJson" class="button outline full"><svg><use href="#ic-download"/></svg> Exporter en JSON</button><button id="archiveChat" class="button outline full"><svg><use href="#ic-archive"/></svg> Archiver</button><button id="pinChat" class="button outline full"><svg><use href="#ic-pin"/></svg> Épingler</button><button id="deleteChat" class="button danger-subtle full"><svg><use href="#ic-trash"/></svg> Supprimer la conversation</button></div>
+        </section>
+        <section id="panelTools" class="inspector-panel hidden" role="tabpanel">
+          <div class="section-top"><h2>Outils et sources</h2><span id="toolCount" class="mini-label">0 appel</span></div>
+          <p class="inspector-note tool-note">Avec <strong>Web</strong>, Studio effectue une recherche externe avant de répondre. Avec <strong>Outils</strong>, Qwen4 peut appeler des fonctions structurées. Les connecteurs MCP configurés dans Atomic Chat ne sont pas automatiquement repris ici.</p>
+          <div id="toolTimeline" class="tool-timeline"><p class="tool-empty">Aucun appel d’outil dans cette conversation.</p></div>
+          <div class="section-top compact"><h2>Pièces jointes</h2></div>
+          <p class="inspector-note">Documents texte, code, PDF et DOCX : texte extrait et transmis au modèle. Images : transmises seulement si Vision est activé et si le modèle le supporte. Tous les fichiers restent dans <code>data/attachments/</code>.</p>
+          <div class="section-top compact"><h2>Recherche Internet</h2></div>
+          <p class="inspector-note" id="webAvailability">Vérification du moteur de recherche…</p>
+          <p class="inspector-note">Le fournisseur de recherche reçoit les termes de tes recherches. N’active pas Web pour des questions contenant des secrets.</p>
         </section>
         <section id="panelParams" class="inspector-panel hidden" role="tabpanel">
           <form id="settingsForm"><div class="section-top"><h2>Génération</h2><button id="resetParams" type="button" class="text-btn">Réinitialiser</button></div>
@@ -119,7 +129,7 @@
         </section>
         <section id="panelSystem" class="inspector-panel hidden" role="tabpanel"><div class="section-top"><h2>Connexion au moteur</h2><span id="connBadge" class="mini-label">—</span></div>
           <form id="connectionForm"><label class="field"><span>URL de l'API locale</span><input name="api_url" type="url" inputmode="url" spellcheck="false" autocomplete="off" value="http://127.0.0.1:1337/v1" /></label><label class="field"><span>Clé API Atomic Chat</span><input id="apiKey" name="api_key" type="password" spellcheck="false" autocomplete="off" placeholder="sk-atomic-…" /><small id="keyStatus">Jamais enregistrée dans le navigateur</small></label><button type="submit" class="button primary full">Enregistrer la connexion</button></form>
-          <div class="stack action-block"><button id="recheckModels" class="button outline full"><svg><use href="#ic-refresh"/></svg> Vérifier l'API et les modèles</button><button id="importCLI" class="button outline full"><svg><use href="#ic-upload"/></svg> Importer les anciens tests CLI</button><button id="backupData" class="button outline full"><svg><use href="#ic-download"/></svg> Sauvegarder la base SQLite</button></div>
+          <div class="stack action-block"><button id="recheckModels" class="button outline full"><svg><use href="#ic-refresh"/></svg> Vérifier l'API et les modèles</button><button id="importCLI" class="button outline full"><svg><use href="#ic-upload"/></svg> Importer les anciens tests CLI</button><button id="backupData" class="button outline full"><svg><use href="#ic-download"/></svg> Sauvegarde complète (ZIP)</button></div>
           <div class="section-top compact"><h2>Affichage</h2></div><label class="field"><span>Apparence</span><select id="themeSelect"><option value="system">Système (automatique)</option><option value="dark">Sombre</option><option value="light">Clair</option></select></label>
           <div class="section-top compact"><h2>Données</h2></div><p class="inspector-note">Conversations et réglages : <span id="dataPath" class="mono-wrap">…</span>. La clé est conservée dans le Trousseau macOS lorsque disponible.</p><p class="inspector-note">Pour une utilisation sur iPhone, passe par un accès sécurisé au Mac. Le site écoute uniquement sur 127.0.0.1 par défaut.</p>
           <div class="section-top compact"><h2>Raccourcis</h2></div><div class="shortcut-list"><span>Nouvelle conversation</span><kbd>⌘ N</kbd><span>Rechercher</span><kbd>⌘ K</kbd><span>Envoyer</span><kbd>Entrée</kbd><span>Saut de ligne</span><kbd>Maj ↵</kbd></div>

@@ -5,7 +5,7 @@ const state = {
   chats:[], chat:null, messages:[], models:[], settings:null, presets:[],
   archived:false, search:'', generating:false, generatingChat:null,
   inspector:'run', mobile:false, activeStreaming:null, hasMore:false,
-  lastRun:null, connected:false, model:'',
+  lastRun:null, connected:false, model:'', pendingAttachments:[], uploading:false,
 };
 const num = (x, max=0) => x == null || !Number.isFinite(Number(x)) ? '—' : new Intl.NumberFormat('fr-FR',{maximumFractionDigits:max}).format(Number(x));
 const sec = x => x == null || !Number.isFinite(Number(x)) ? '—' : `${num(x,2)} s`;
@@ -41,7 +41,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{
 });
 function mobileClose(){ $('#shell').classList.remove('sidebar-open','inspector-open') }
 function openInspector(tab=state.inspector){mobileClose();$('#shell').classList.add('inspector-open');switchPanel(tab)}
-function switchPanel(which){state.inspector=which;for(const name of ['run','params','system']){$(`#panel${name[0].toUpperCase()+name.slice(1)}`).classList.toggle('hidden',which!==name)};$$('.inspector-tab').forEach(t=>{const sel=t.dataset.panel===which;t.classList.toggle('active',sel);t.setAttribute('aria-selected',String(sel))})}
+function switchPanel(which){state.inspector=which;for(const name of ['run','tools','params','system']){$(`#panel${name[0].toUpperCase()+name.slice(1)}`).classList.toggle('hidden',which!==name)};$$('.inspector-tab').forEach(t=>{const sel=t.dataset.panel===which;t.classList.toggle('active',sel);t.setAttribute('aria-selected',String(sel))})}
 function setOnline(ok,message=''){
   state.connected=ok;$('#sidebarDot').className=`status-dot ${ok?'online':'offline'}`;
   $('#sidebarEngineStatus').textContent=message|| (ok?'Connecté au serveur':'Serveur hors ligne');
@@ -91,14 +91,14 @@ function renderSidebar(){
 async function listChats(){const url=`/api/chats?archived=${state.archived}&search=${encodeURIComponent(state.search)}`;state.chats=await api(url);renderSidebar()}
 async function createChat(){if(state.generating){toast('Une génération est en cours. Arrête-la avant de créer une autre conversation.',true);return}
   const chat=await api('/api/chats',{method:'POST',body:JSON.stringify({title:'Nouvelle conversation',model:state.model})});
-  state.chat=chat;state.messages=[];state.lastRun=null;state.hasMore=false;
+  state.chat=chat;state.messages=[];state.lastRun=null;state.hasMore=false;state.pendingAttachments=[];renderAttachmentTray();
   history.pushState({chat:chat.id},'',`?chat=${encodeURIComponent(chat.id)}`);
   showChat();await listChats();mobileClose();$('#prompt').focus();
 }
 async function selectChat(id,route=true){
   if(state.chat?.id===id){mobileClose();return}
   const data=await api(`/api/chats/${encodeURIComponent(id)}`);
-  state.chat=data.chat;state.messages=data.messages;state.hasMore=data.has_more;
+  state.chat=data.chat;state.messages=data.messages;state.hasMore=data.has_more;state.pendingAttachments=[];renderAttachmentTray();
   state.lastRun=[...data.messages].reverse().find(m=>m.role==='assistant')||null;
   if(route)history.pushState({chat:id},'',`?chat=${encodeURIComponent(id)}`);
   showChat();await listChats();mobileClose();
@@ -109,7 +109,7 @@ function showChat(){
   const wrap=$('#messages');for(const el of $$('.message, .load-older',wrap))el.remove();
   if(state.hasMore){const b=document.createElement('button');b.className='button outline load-older';b.textContent='Afficher les messages précédents';b.addEventListener('click',loadOlder);wrap.insertBefore(b,$('#welcome'))}
   for(const msg of state.messages)wrap.append(renderMessage(msg));
-  updateInspector();setModelOptions();
+  updateInspector();updateToolsInspector();setModelOptions();
   $('#archiveChat').lastChild.textContent=state.chat?.archived?' Désarchiver':' Archiver';
   $('#pinChat').lastChild.textContent=state.chat?.pinned?' Désépingler':' Épingler';
   $('#prompt').disabled=!!state.chat?.archived;
@@ -153,6 +153,8 @@ function renderMessage(msg){
     else if(msg.html){content.innerHTML=msg.html}
     else if(msg.content){content.textContent=msg.content}else{content.textContent='Aucune réponse finale renvoyée par le modèle.';content.classList.add('dim-empty')}
   }else{content.textContent=msg.content}main.append(content);
+  if(msg.attachments?.length)main.append(renderMessageAttachments(msg.attachments));
+  if(msg.role==='assistant'&&msg.tool_events?.length){const tools=document.createElement('div');tools.className='message-tools';for(const tool of msg.tool_events)tools.append(renderToolEntry(tool));main.append(tools)}
   if(msg.role==='assistant'){const status=document.createElement('div');status.className='msg-state';let kind=msg.status==='streaming'?'Génération en cours':msg.status==='error'?'Erreur':msg.status==='interrupted'?'Interrompue':'Terminé';status.textContent=kind;
     if(msg.finish_reason)status.append(document.createTextNode(` · ${msg.finish_reason}`));
     if(msg.metrics?.tokens_per_second)status.append(document.createTextNode(` · ${num(msg.metrics.tokens_per_second,1)} tok/s`));
@@ -194,7 +196,7 @@ function updateInspector(msg=state.lastRun){
   $('#metricAnswer').textContent=msg?.content?`${num(msg.content.length)} caractères`:'—';
 }
 function resizePrompt(){const t=$('#prompt');t.style.height='auto';t.style.height=Math.min(240,Math.max(60,t.scrollHeight))+'px';$('#characterCount').textContent=num(t.value.length)}
-function submitUser(e){e?.preventDefault();if(state.generating)return;const text=$('#prompt').value.trim();if(!text)return;
+function submitUser(e){e?.preventDefault();if(state.generating||state.uploading)return;const text=$('#prompt').value.trim();if(!text)return;
   if(!state.chat){createChat().then(()=>{if(state.chat)doSend(text)}).catch(e=>toast(e.message,true))}else doSend(text)
 }
 function formSettings(){const form=$('#settingsForm');const data={};for(const [k,v] of new FormData(form).entries()){if(k==='effort')data[k]=v;else data[k]=Number(v)}return data}
@@ -205,9 +207,9 @@ async function doSend(text){
   const chatId=state.chat.id;
   const model=$('#topModel').value||state.model||state.settings?.default_model||'';
   if(!model){toast('Sélectionne un modèle dans la barre supérieure.',true);openInspector('system');return}
-  const stamp=new Date().toISOString();const user={id:'pending-u-'+Date.now(),role:'user',content:text,created_at:stamp,status:'done'};
-  const assistant={id:'pending-a-'+Date.now(),role:'assistant',content:'',reasoning:'',created_at:stamp,status:'streaming',model,params:formSettings(),metrics:{}};
-  state.messages.push(user,assistant);state.lastRun=assistant;$('#welcome').classList.add('hidden');$('#messages').append(renderMessage(user),renderMessage(assistant));$('#prompt').value='';resizePrompt();scrollIfNearBottom();setBusy(true);state.generatingChat=chatId;state.activeStreaming=assistant;
+  const attachments=[...state.pendingAttachments];const stamp=new Date().toISOString();const user={id:'pending-u-'+Date.now(),role:'user',content:text,created_at:stamp,status:'done',attachments};
+  const assistant={id:'pending-a-'+Date.now(),role:'assistant',content:'',reasoning:'',created_at:stamp,status:'streaming',model,params:formSettings(),metrics:{},tool_events:[]};
+  state.messages.push(user,assistant);state.lastRun=assistant;$('#welcome').classList.add('hidden');$('#messages').append(renderMessage(user),renderMessage(assistant));$('#prompt').value='';resizePrompt();scrollIfNearBottom();setBusy(true);updateToolsInspector();state.generatingChat=chatId;state.activeStreaming=assistant;
   let ended=false,buf='',pendingReason='',pendingAnswer='',raf=0;let start=performance.now(),first=0;
   const node=$(`[data-mid="${CSS.escape(assistant.id)}"]`);
   const reasoningText=$('.reasoning-text',node),reasoningDetails=$('.reasoning',node),preview=$('.reasoning-preview',node),content=$('.message-content',node),status=$('.msg-state',node);
@@ -216,16 +218,18 @@ async function doSend(text){
   };
   const push=(kind,part)=>{if(!part)return;if(!first)first=performance.now();if(kind==='reasoning')pendingReason+=part;else pendingAnswer+=part;if(!raf)raf=requestAnimationFrame(flush)};
   try{
-    const res=await fetch(`/api/chats/${chatId}/generate`,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/x-ndjson'},body:JSON.stringify({content:text,model,params:formSettings()})});
+    const res=await fetch(`/api/chats/${chatId}/generate`,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/x-ndjson'},body:JSON.stringify({content:text,model,params:formSettings(),attachment_ids:attachments.map(a=>a.id),web_enabled:$('#webEnabled').checked,tools_enabled:$('#toolsEnabled').checked,send_images:$('#visionEnabled').checked})});
     if(!res.ok){let err;try{err=(await res.json()).detail}catch{err=`HTTP ${res.status}`};throw Error(err)}
     const reader=res.body.getReader(),decoder=new TextDecoder();
     while(true){const {value,done}=await reader.read();if(done)break;buf+=decoder.decode(value,{stream:true});const lines=buf.split('\n');buf=lines.pop()||'';
       for(const line of lines){if(!line.trim())continue;let ev;try{ev=JSON.parse(line)}catch{continue}
         if(ev.type==='delta')push(ev.data.kind,ev.data.text);
+        if(ev.type==='tool_start'){assistant.tool_events.push(ev.data);syncMessageTools(node,assistant);updateToolsInspector()}
+        if(ev.type==='tool_result'){const pos=assistant.tool_events.findIndex(t=>t.id===ev.data.id);if(pos!==-1)assistant.tool_events[pos]=ev.data;else assistant.tool_events.push(ev.data);syncMessageTools(node,assistant);updateToolsInspector()}
         if(ev.type==='start'){user.id=ev.data.user_id;assistant.id=ev.data.assistant_id;node.dataset.mid=assistant.id}
         if(ev.type==='error'){toast(ev.data.message||'La génération a échoué.',true);status.textContent=`Erreur · ${ev.data.message||''}`;assistant.status='error'}
         if(ev.type==='done'){if(raf){cancelAnimationFrame(raf);flush()}
-          assistant.status=ev.data.status;assistant.metrics=ev.data.metrics||{};assistant.usage=ev.data.usage||{};assistant.finish_reason=ev.data.finish_reason;assistant.error=ev.data.error;
+          assistant.status=ev.data.status;assistant.metrics=ev.data.metrics||{};assistant.usage=ev.data.usage||{};assistant.finish_reason=ev.data.finish_reason;assistant.error=ev.data.error;assistant.tool_events=ev.data.tool_events||assistant.tool_events;syncMessageTools(node,assistant);updateToolsInspector();
           if(ev.data.html){content.classList.remove('raw-stream');content.innerHTML=ev.data.html;decorateAll(content)}
           else if(!assistant.content){content.classList.remove('raw-stream');content.textContent=assistant.reasoning?'Réflexion terminée, mais aucune réponse finale n’a été générée.':'Aucune réponse produite.'}
           if(!assistant.reasoning)reasoningDetails.classList.add('no-thinking');else if(assistant.reasoning.length>9000)reasoningDetails.open=false;
@@ -236,10 +240,38 @@ async function doSend(text){
       }
     }
   }catch(e){toast(`Erreur de génération : ${e.message}`,true);assistant.status='error';status.textContent=`Erreur · ${e.message}`}
-  finally{if(raf){cancelAnimationFrame(raf);flush()}setBusy(false);state.generatingChat=null;state.activeStreaming=null;
+  finally{if(ended){state.pendingAttachments=[];renderAttachmentTray()}if(raf){cancelAnimationFrame(raf);flush()}setBusy(false);state.generatingChat=null;state.activeStreaming=null;
     if(state.chat?.id===chatId){await listChats().catch(()=>{});if(!ended)await selectChat(chatId,false).catch(()=>{});else updateInspector(assistant)}
   }
 }
+function renderMessageAttachments(items){
+  const root=document.createElement('div');root.className='message-attachments';
+  for(const item of items){const a=document.createElement('a');a.className='attachment-chip';a.href=`/api/chats/${encodeURIComponent(item.chat_id||state.chat?.id||'')}/attachments/${encodeURIComponent(item.id)}/download`;a.title=`Télécharger ${item.name}`;a.append(icon('file'));const name=document.createElement('span');name.textContent=item.name;a.append(name);const small=document.createElement('span');small.className='chip-size';small.textContent=num(item.size/1024,0)+' Ko';a.append(small);root.append(a)}
+  return root;
+}
+function renderToolEntry(tool){
+  const div=document.createElement('div');div.className='tool-entry'+(tool.status==='error'?' error':'');
+  const header=document.createElement('div');header.className='tool-title';header.append(icon('bolt'));
+  const name=document.createElement('span');name.textContent=tool.name==='web_search'?'Recherche web':tool.name==='read_webpage'?'Lecture web':tool.name==='calculator'?'Calculatrice':tool.name==='current_datetime'?'Date et heure':tool.name==='read_attachment'?'Pièce jointe':tool.name;header.append(name);
+  const status=document.createElement('span');status.className='tool-status';status.textContent=tool.status==='running'?'En cours…':tool.status==='error'?'Échec':'Terminé';header.append(status);div.append(header);
+  const sources=tool.result?.data?.results;if(Array.isArray(sources)&&sources.length){const links=document.createElement('div');links.className='tool-sources';for(const source of sources){try{const u=new URL(source.url);if(!['http:','https:'].includes(u.protocol))continue;const a=document.createElement('a');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=source.title||u.hostname;links.append(a);if(source.snippet){const d=document.createElement('small');d.textContent=source.snippet;links.append(d)}}catch{}}div.append(links)}
+  const details=document.createElement('details');const sum=document.createElement('summary');sum.textContent='Entrées / résultat';details.append(sum);const pre=document.createElement('pre');pre.textContent=JSON.stringify({arguments:tool.arguments,result:tool.result},null,2).slice(0,12000);details.append(pre);div.append(details);return div;
+}
+function syncMessageTools(node,msg){if(!node)return;const main=$('.message-main',node);let root=$('.message-tools',main);if(!root){root=document.createElement('div');root.className='message-tools';main.append(root)}root.replaceChildren();for(const e of msg.tool_events||[])root.append(renderToolEntry(e));}
+function updateToolsInspector(){const msg=state.activeStreaming||state.lastRun;const list=$('#toolTimeline');const entries=msg?.tool_events||[];$('#toolCount').textContent=entries.length+' appel'+(entries.length>1?'s':'');list.replaceChildren();if(!entries.length){const empty=document.createElement('p');empty.className='tool-empty';empty.textContent='Aucun appel d’outil pour cette génération.';list.append(empty)}else for(const item of entries)list.append(renderToolEntry(item))}
+function renderAttachmentTray(){const tray=$('#attachmentTray');tray.replaceChildren();tray.classList.toggle('hidden',!state.pendingAttachments.length);for(const item of state.pendingAttachments){const chip=document.createElement('div');chip.className='attachment-chip';chip.append(icon('file'));const label=document.createElement('span');label.textContent=item.name;chip.append(label);const size=document.createElement('span');size.className='chip-size';size.textContent=num(item.size/1024)+' Ko';chip.append(size);const button=document.createElement('button');button.type='button';button.title='Retirer la pièce jointe';button.setAttribute('aria-label','Retirer '+item.name);button.append(icon('x'));button.addEventListener('click',async()=>{try{await api(`/api/chats/${state.chat.id}/attachments/${item.id}`,{method:'DELETE'});state.pendingAttachments=state.pendingAttachments.filter(x=>x.id!==item.id);renderAttachmentTray()}catch(e){toast(e.message,true)}});chip.append(button);tray.append(chip)}}
+async function addAttachments(files){if(!files.length||state.generating||state.uploading)return;state.uploading=true;$('#attachFile').disabled=true;try{
+  if(!state.chat)await createChat();if(!state.chat)return;
+  const max=6-state.pendingAttachments.length;if(files.length>max){toast('6 pièces jointes maximum par message.',true);files=files.slice(0,max)}
+  for(const file of files){if(file.size>8*1024*1024){toast(`${file.name}: 8 Mio maximum.`,true);continue}
+    const data=new FormData();data.append('file',file,file.name);
+    try{const response=await fetch(`/api/chats/${state.chat.id}/attachments`,{method:'POST',body:data});if(!response.ok){const err=await response.json();throw Error(err.detail||`HTTP ${response.status}`)}const item=await response.json();state.pendingAttachments.push(item);renderAttachmentTray();if(item.is_image&&!$('#visionEnabled').checked)toast('Image jointe : active Vision uniquement avec un modèle multimodal.')}
+    catch(e){toast(`${file.name} : ${e.message}`,true)}
+  }
+}finally{state.uploading=false;$('#attachFile').disabled=false;$('#prompt').focus()}}
+function restoreModes(){for(const key of ['webEnabled','toolsEnabled','visionEnabled']){const initial=key==='toolsEnabled';try{const val=localStorage.getItem('splash-studio-'+key);$('#'+key).checked=val===null?initial:val==='true'}catch{$('#'+key).checked=initial}}}
+function saveModes(){for(const key of ['webEnabled','toolsEnabled','visionEnabled']){try{localStorage.setItem('splash-studio-'+key,String($('#'+key).checked))}catch{}}}
+async function loadCapabilities(){const data=await api('/api/capabilities');$('#webAvailability').textContent=data.web_available?'Recherche disponible (DDGS). Les résultats dépendent du fournisseur et de la connexion Internet.':'Recherche indisponible : installe les dépendances du projet (ddgs).';}
 function templateText(key){return {
   python:'Write a complete, self-contained Python 3.12 program implementing a thread-safe LRU cache with TTL expiration, an injectable monotonic clock, and comprehensive unittest tests. Explain complexity and subtle concurrency pitfalls. Include runnable code first.',
   security:'Build a local-only Python 3.12 cryptographic lab: implement a toy Feistel block cipher, CBC mode, PKCS#7 validation and a boolean padding oracle. Demonstrate plaintext recovery without the key, include tests and an encrypt-then-MAC defense. Use only the standard library, do not claim unexecuted tests passed, and begin with working code.',
@@ -248,7 +280,7 @@ function templateText(key){return {
 async function loadPresets(){state.presets=await api('/api/presets');const sel=$('#presetSelect');sel.replaceChildren();const opt=document.createElement('option');opt.value='';opt.textContent='Réglages actuels';sel.append(opt);for(const p of state.presets){const el=document.createElement('option');el.value=p.id;el.textContent=p.name;sel.append(el)}}
 async function bootstrap(){
   try{const data=await api('/api/settings');state.settings=data.settings;let clientTheme=null;try{clientTheme=localStorage.getItem('splash-studio-theme-choice-v2')}catch{};setTheme(clientTheme||'system');populateSettings();$('#keyStatus').textContent=data.has_key?(data.key_store==='keychain'?'Clé enregistrée dans le Trousseau macOS.':'Clé disponible pour cette session.'):'Clé non configurée. Elle ne sera pas enregistrée dans le navigateur.';$('#dataPath').textContent=data.data_dir;
-    await Promise.allSettled([refreshModels(),loadPresets()]);await listChats();
+    restoreModes();await Promise.allSettled([refreshModels(),loadPresets(),loadCapabilities()]);await listChats();
     const fromURL=new URLSearchParams(location.search).get('chat');if(fromURL){try{await selectChat(fromURL,false)}catch{history.replaceState(null,'','/')}}else showChat();
     if(!data.has_key){toast('Configure la clé API dans l’onglet Système pour te connecter à Atomic Chat.');}
   }catch(e){toast('Impossible d’initialiser Studio : '+e.message,true)}
@@ -280,14 +312,16 @@ function bind(){
   $('#prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.ctrlKey&&!e.metaKey){e.preventDefault();submitUser(e)}});
   $('#stopButton').addEventListener('click',async()=>{if(!state.generatingChat)return;await api(`/api/chats/${state.generatingChat}/stop`,{method:'POST'});toast('Arrêt demandé au moteur.')});
   $('#attachFile').addEventListener('click',()=>$('#fileInput').click());
-  $('#fileInput').addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;if(file.size>200000){toast('Limite : 200 Ko pour les fichiers texte.',true);return};const text=await file.text();$('#prompt').value+=($('#prompt').value?'\n\n':'')+`File: ${file.name}\n\n\`\`\`\n${text}\n\`\`\``;resizePrompt();$('#prompt').focus();e.target.value=''});
+  for(const id of ['webEnabled','toolsEnabled','visionEnabled'])$('#'+id).addEventListener('change',saveModes);
+  const box=$('#composeForm');box.addEventListener('dragover',e=>{if(e.dataTransfer?.types?.includes('Files'))e.preventDefault()});box.addEventListener('drop',async e=>{if(e.dataTransfer?.files?.length){e.preventDefault();await addAttachments([...e.dataTransfer.files])}});
+  $('#fileInput').addEventListener('change',async e=>{await addAttachments([...e.target.files]);e.target.value=''})
   $$('.welcome-prompts button').forEach(b=>b.addEventListener('click',()=>{$('#prompt').value=templateText(b.dataset.template);resizePrompt();$('#prompt').focus()}));
   $('#settingsForm').addEventListener('submit',async e=>{e.preventDefault();try{const settings=formSettings();const res=await api('/api/settings',{method:'PUT',body:JSON.stringify({settings})});state.settings=res.settings;toast('Réglages enregistrés.')}catch(e){toast(e.message,true)}});
   $('#settingsForm [name=temperature]').addEventListener('input',e=>{$('#tempOutput').textContent=num(e.target.value,2)});
   $('#resetParams').addEventListener('click',()=>{const presets={temperature:.3,top_p:.8,top_k:20,min_p:.05,repeat_penalty:1.05,frequency_penalty:0,presence_penalty:0,effort:'high',thinking_budget:4096,max_tokens:16000};state.settings={...state.settings,...presets};populateSettings();toast('Réglages réinitialisés. Enregistre pour les conserver.')});
   $('#connectionForm').addEventListener('submit',async e=>{e.preventDefault();try{const u=$('#connectionForm [name=api_url]').value;const key=$('#apiKey').value;const body={settings:{api_url:u}};if(key)body.api_key=key;const result=await api('/api/settings',{method:'PUT',body:JSON.stringify(body)});state.settings=result.settings;$('#apiKey').value='';$('#keyStatus').textContent=result.persisted_key===false?'Clé conservée en mémoire pour cette session uniquement.':result.has_key?'Clé disponible côté serveur (Trousseau macOS si installé).':'Clé manquante.';await refreshModels();toast(state.connected?'Connexion enregistrée et vérifiée.':'Connexion enregistrée. Le moteur ne répond pas encore.',!state.connected)}catch(e){toast(e.message,true)}});
   $('#importCLI').addEventListener('click',async()=>{try{const r=await api('/api/import-cli',{method:'POST'});await listChats();toast(`${r.imported} test(s) CLI importé(s).`)}catch(e){toast(e.message,true)}});
-  $('#backupData').addEventListener('click',()=>{location.href='/api/backup'});
+  $('#backupData').addEventListener('click',()=>{location.href='/api/backup-full'});
   $('#savePreset').addEventListener('click',async()=>{const name=$('#presetName').value.trim();if(!name){toast('Donne un nom à ton profil.',true);return};try{await api('/api/presets',{method:'POST',body:JSON.stringify({name,settings:formSettings()})});$('#presetName').value='';await loadPresets();toast('Profil enregistré.')}catch(e){toast(e.message,true)}});
   $('#loadPreset').addEventListener('click',()=>{const preset=state.presets.find(x=>x.id===$('#presetSelect').value);if(!preset)return toast('Sélectionne un profil.');state.settings={...state.settings,...preset.settings};populateSettings();toast('Profil chargé. Enregistre les réglages pour le conserver.')});
   $('#deletePreset').addEventListener('click',async()=>{const id=$('#presetSelect').value;if(!id)return;const ok=await confirmAction('Supprimer ce profil ?', 'La configuration enregistrée sera supprimée.', 'Supprimer');if(ok){await api(`/api/presets/${id}`,{method:'DELETE'});await loadPresets();toast('Profil supprimé.')}});

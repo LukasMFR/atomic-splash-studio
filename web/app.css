@@ -236,3 +236,36 @@ dialog{background:var(--panel);border:1px solid var(--rule);color:var(--text);bo
 .dim-empty{color:var(--muted)!important;font-style:italic}
 .load-older{align-self:center;margin:0 auto 8px}
 button.backdrop{border:0;padding:0;margin:0;cursor:default}
+
+/* v1.1 — web tools & persistent attachments; base visual language unchanged. */
+.attachment-tray{display:flex;flex-wrap:wrap;gap:6px;padding:12px 14px 0;max-height:132px;overflow:auto}
+.attachment-chip{display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:100%;border:1px solid var(--rule);background:var(--card);border-radius:7px;padding:5px 7px;font-size:11px;color:var(--soft)}
+.attachment-chip svg{width:13px;height:13px;flex-shrink:0;color:var(--accent)}
+.attachment-chip span{min-width:0;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attachment-chip .chip-size{font:10px var(--mono);color:var(--faint)}
+.attachment-chip button{border:0;background:transparent;color:var(--muted);padding:3px;border-radius:4px;line-height:0}
+.attachment-chip button:hover{color:var(--danger);background:var(--hover)}
+.composer-tools{flex-wrap:wrap;column-gap:7px;row-gap:5px;min-width:0}
+.mode-pill{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--rule);border-radius:6px;padding:4px 8px;cursor:pointer;font-size:11px;color:var(--muted);white-space:nowrap;user-select:none;background:var(--panel)}
+.mode-pill:hover{border-color:var(--muted)}
+.mode-pill:has(input:checked){color:var(--accent);border-color:var(--accent);background:var(--accent-bg)}
+.mode-pill input{accent-color:var(--accent);height:12px;width:12px;margin:0}
+.message-attachments{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0}
+.message-attachments a{color:var(--soft);text-decoration:none}.message-attachments a:hover{color:var(--accent)}
+.tool-timeline,.message-tools{display:grid;gap:7px;min-width:0}
+.message-tools{margin:11px 0}
+.tool-entry{border:1px solid var(--rule);border-radius:8px;background:var(--panel);padding:9px 10px;overflow-wrap:anywhere;min-width:0}
+.tool-entry.error{border-left:2px solid var(--danger)}
+.tool-entry .tool-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:11px;color:var(--soft);font-weight:620}
+.tool-entry .tool-title svg{width:14px;height:14px;color:var(--accent)}
+.tool-entry .tool-status{font:10px var(--mono);color:var(--muted);margin-left:auto}
+.tool-entry details{margin-top:7px;font:10px var(--mono);color:var(--muted)}
+.tool-entry summary{cursor:pointer;user-select:none}
+.tool-entry pre{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:225px;overflow:auto;color:var(--soft);font:10px/1.55 var(--mono)}
+.tool-sources{display:grid;gap:5px;margin:8px 0 0}
+.tool-sources a{font-size:11px;color:var(--accent);text-decoration:none;overflow-wrap:anywhere}
+.tool-sources small{display:block;color:var(--muted);font-size:10px;line-height:1.55}
+.tool-empty,.tool-note{color:var(--muted);font-size:11px;line-height:1.6}
+.inspector-tabs{grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:0 6px}
+.inspector-tab{font-size:10px;letter-spacing:0}
+@media (max-width:740px){.attachment-tray{max-height:86px;padding:8px 10px 0}.composer-bottom{align-items:flex-end}.mode-pill{font-size:10px;padding:3px 6px}.mode-pill input{width:11px;height:11px}.composer-hint{display:none}}
