@@ -240,6 +240,32 @@ async function deleteCurrent(id=state.chat?.id){if(!id)return;const okay=await c
   await api(`/api/chats/${id}`,{method:'DELETE'});if(state.chat?.id===id){++navigation;displayChat();history.replaceState(null,'','/')};drafts.delete(id);await listChats();toast('Conversation supprimée.')
 }
 function localDate(iso){return when(iso)}
+function renderMessageStatus(status, msg){
+  const {tokens_per_second:speed, completion_tokens, approx_total_tokens:estimate, elapsed_seconds:elapsed} = msg.metrics || {};
+  const tokens = completion_tokens ?? msg.usage?.completion_tokens;
+  const label = msg.status === 'streaming' ? 'Génération en cours'
+    : msg.status === 'error' ? 'Erreur'
+    : msg.status === 'interrupted' ? 'Interrompue' : 'Terminé';
+  const parts = [label];
+  if(msg.finish_reason)parts.push(msg.finish_reason);
+  if(speed != null)parts.push(`${num(speed,1)}\u00a0tok/s`);
+  if(tokens != null)parts.push(`${num(tokens)}\u00a0tokens`);
+  else if(msg.status !== 'streaming' && estimate != null)parts.push(`≈\u00a0${num(estimate)}\u00a0tokens`);
+  if(elapsed != null && msg.status !== 'streaming')parts.push(`${sec(elapsed).replace(' ', '\u00a0')} au total`);
+  status.textContent = parts.join(' · ');
+  if(msg.error){
+    const error = document.createElement('span');
+    error.className = 'error-word';
+    error.textContent = msg.error;
+    status.append(error);
+  }
+  if(!msg.content && msg.reasoning && msg.status !== 'streaming'){
+    const note = document.createElement('span');
+    note.className = 'empty-warning';
+    note.textContent = 'Réflexion sans réponse finale';
+    status.append(note);
+  }
+}
 function renderMessage(msg){
   const el=document.createElement('article');el.className=`message ${msg.role}`;el.dataset.mid=msg.id;
   const avatar=document.createElement('div');avatar.className='message-avatar';avatar.textContent=msg.role==='user'?'VO':'AI';avatar.title=msg.role==='user'?'Vous':'Assistant';el.append(avatar);
@@ -259,12 +285,11 @@ function renderMessage(msg){
   }else{content.textContent=msg.content}main.append(content);
   if(msg.attachments?.length)main.append(renderMessageAttachments(msg.attachments));
   if(msg.role==='assistant'&&msg.tool_events?.length){const tools=document.createElement('div');tools.className='message-tools';for(const tool of msg.tool_events)tools.append(renderToolEntry(tool));main.append(tools)}
-  if(msg.role==='assistant'){const status=document.createElement('div');status.className='msg-state';let kind=msg.status==='streaming'?'Génération en cours':msg.status==='error'?'Erreur':msg.status==='interrupted'?'Interrompue':'Terminé';status.textContent=kind;
-    if(msg.finish_reason)status.append(document.createTextNode(` · ${msg.finish_reason}`));
-    if(msg.metrics?.tokens_per_second)status.append(document.createTextNode(` · ${num(msg.metrics.tokens_per_second,1)} tok/s`));
-    if(msg.error){const span=document.createElement('span');span.className='error-word';span.textContent=msg.error;status.append(span)}
-    if(!msg.content&&msg.reasoning&&msg.status!=='streaming'){const note=document.createElement('span');note.className='empty-warning';note.textContent='Réflexion sans réponse finale';status.append(note)}
-    main.append(status)
+  if(msg.role==='assistant'){
+    const status = document.createElement('div');
+    status.className = 'msg-state';
+    renderMessageStatus(status, msg);
+    main.append(status);
   }
   return el;
 }
@@ -337,9 +362,7 @@ async function doSend(text){
           if(ev.data.html){content.classList.remove('raw-stream');content.innerHTML=ev.data.html;decorateAll(content)}
           else if(!assistant.content){content.classList.remove('raw-stream');content.textContent=assistant.reasoning?'Réflexion terminée, mais aucune réponse finale n’a été générée.':'Aucune réponse produite.'}
           if(!assistant.reasoning)reasoningDetails.classList.add('no-thinking');else if(assistant.reasoning.length>9000)reasoningDetails.open=false;
-          status.textContent=`${assistant.status==='done'?'Terminé':assistant.status==='interrupted'?'Interrompu':'Erreur'}${assistant.finish_reason?' · '+assistant.finish_reason:''}${assistant.metrics.tokens_per_second?' · '+num(assistant.metrics.tokens_per_second,1)+' tok/s':''}`;
-          if(!assistant.content&&assistant.reasoning){const warn=document.createElement('span');warn.className='empty-warning';warn.textContent=' · Réflexion sans réponse';status.append(warn)}
-          if(assistant.error)status.append(' · '+assistant.error);
+          renderMessageStatus(status, assistant);
           if(state.chat?.id===chatId)updateInspector(assistant);ended=true;
         }
       }

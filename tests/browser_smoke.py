@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -18,7 +19,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 def model(request):
     if request.url.path == '/v1/models':
         return httpx.Response(200, json={'data':[{'id':'studio-test-model-with-a-long-name'}]})
-    frame = {'choices':[{'delta':{'content':'**Bonjour**'}, 'finish_reason':'stop'}]}
+    frame = {
+        'choices': [{'delta': {'content': '**Bonjour**'}, 'finish_reason': 'stop'}],
+        'usage': {'completion_tokens': 313},
+        'timings': {'predicted_per_second': 30.99745},
+    }
     return httpx.Response(200, content='data: '+json.dumps(frame)+'\n\ndata: [DONE]\n\n')
 
 
@@ -65,6 +70,10 @@ async def exercise(browser, client, output):
     await expect(page.locator('#prompt')).to_have_value('Brouillon privé')
     await page.press('#prompt', 'Enter')
     await expect(page.locator('.message-content strong')).to_have_text('Bonjour')
+    footer = page.locator('.msg-state')
+    await expect(footer).to_have_text(re.compile(r'^Terminé · stop · 31\s+tok/s · 313\s+tokens · \d+(?:,\d+)?\s+s au total$'))
+    footer_text = await footer.inner_text()
+    chat_url = page.url
     await expect(page.locator('#renameChat')).to_have_text('Brouillon privé')
     await page.get_by_role('tab', name='Réglages').click()
     await expect(page.locator('[name=temperature]')).to_have_value('0.3')
@@ -72,6 +81,9 @@ async def exercise(browser, client, output):
     await page.close()
     for width,height in [(1024,768),(820,1180),(768,1024),(390,844),(320,640)]:
         page = await new_page(width,height)
+        if width == 320:
+            await page.goto(chat_url)
+            await expect(page.locator('.msg-state')).to_have_text(footer_text)
         assert await page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         await page.screenshot(path=output/f'{width}.png')
         if width <= 740:
